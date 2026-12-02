@@ -14,3 +14,7 @@ output/
 .atl/
 .playwright-cli/
 *.tsbuildinfo
+
+# HyperFrames local caches
+.hyperframes/
+.thumbnails/
