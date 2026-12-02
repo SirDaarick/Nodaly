@@ -461,7 +461,10 @@ function App() {
 
   const activeAgentMode = String(nodes.find(n => n.type === 'agent')?.data.config?.mode ?? 'answer');
   const lowerFlowName = name.toLowerCase();
-  const quickPrompts = lowerFlowName.includes('dulces') || lowerFlowName.includes('sandra')
+  const inventoryNode = nodes.find(n => n.type === 'inventory');
+  const useStockMessage = inventoryNode && !String(inventoryNode.data.config.stock_table ?? '').trim();
+  const stockExample = templates.find(t => t.id === 'restock')?.message;
+  const quickPrompts = inventoryNode ? (useStockMessage ? (stockExample ? [stockExample] : []) : ['Revisar inventario']) : lowerFlowName.includes('dulces') || lowerFlowName.includes('sandra')
     ? ['Hola, ¿qué paquetes de mesas tienen y qué incluyen?', 'Soy Laura, cotízame 1 mesa premium + arco de globos + envío CDMX', 'Soy Carlos, quiero 1 mesa imperial + fuente de chocolate']
     : lowerFlowName.includes('evogym') || lowerFlowName.includes('gimnasio')
       ? ['Muestra todos los gastos', 'Gastos de hoy en insumos', 'Corte de alimentación']
@@ -480,7 +483,7 @@ function App() {
   const displayed: Node[] = nodes.map(n => { const m = meta(n.type); const step = run?.steps.find(s => s.node_id === n.id); return {id:n.id, type:'default', position:n.position, measured:measurements[n.id], sourcePosition:Position.Right, targetPosition:Position.Left, data:{label:<div className="flow-node"><span className={`node-icon ${m.color}`}>{m.icon}</span><span className="node-copy"><strong>{displayLabel(n.data.label)}</strong><small>{step ? displayStatus(step.status) : m.description}</small></span><span className={`node-status ${step?.status || ''}`}>{step ? (step.status === 'completed' ? '✓' : '!') : '·'}</span></div>}, className:`canvas-node ${selected === n.id ? 'is-selected' : ''} ${running ? 'is-running' : ''}`}; });
   return <div className="app-shell">
     <header className="topbar">
-      <div className="brand"><span className="brand-mark"><span>✦</span></span><span>Nodaly<small>ESTUDIO DE FLUJOS</small></span></div>
+      <img className="studio-logo" src="/brand/nodaly.webp" alt="Nodaly" width="149" height="40"/>
       <div className="top-divider"/>
       <div className="top-title"><span>Espacio de trabajo</span><strong>Editor visual de flujos</strong></div>
       <div className="top-actions">
@@ -596,19 +599,20 @@ function App() {
       )}
     </dialog>
 
+    <nav className="studio-shortcuts" aria-label="Secciones del estudio"><a href="#lienzo">Lienzo</a><a href="#biblioteca">Nodos</a><a href="#inspector">Inspector</a><a href="#pruebas">Pruebas</a></nav>
     <main className="workspace">
-      <aside className={`library panel ${busy ? 'editing-disabled' : ''}`} aria-disabled={busy}>
-        <div className="sidebar-heading"><div><span className="section-kicker">CREA TU FLUJO</span><h2>Biblioteca de nodos</h2></div><span className="count">7</span></div>
-        <p className="muted">Arrastra o haz clic para añadir nodos a tu flujo.</p>
+      <aside id="biblioteca" className={`library panel ${busy ? 'editing-disabled' : ''}`} aria-disabled={busy}>
+        <div className="sidebar-heading"><div><h2>Biblioteca de nodos</h2></div><span className="count">{kinds.length}</span></div>
+        <p className="muted">Selecciona un nodo para añadirlo al lienzo.</p>
         <div className="library-list">{kinds.map(k => <button key={k.type} className="library-item" onClick={() => addNode(k.type)}><span className={`node-icon ${k.color}`}>{k.icon}</span><span><strong>{k.label}</strong><small>{k.description}</small></span><Plus className="add-icon" size={17}/></button>)}</div>
-        <div className="library-tip"><span>✦</span><div><strong>Personaliza y guarda</strong><p>Conecta tus nodos, configura cada paso y pulsa Guardar para conservar tu flujo.</p></div></div>
+        <div className="library-tip"><Save size={18} aria-hidden="true"/><div><strong>Personaliza y guarda</strong><p>Conecta tus nodos, configura cada paso y pulsa Guardar para conservar tu flujo.</p></div></div>
       </aside>
 
       <section className="center">
-        <div className="canvas-toolbar">
+        <div id="lienzo" className="canvas-toolbar">
           <div>
-            <div className="breadcrumb">Mi espacio de trabajo <span>/</span> <strong>Editor de flujos</strong></div>
-            <input aria-label="Nombre del flujo" className="workflow-name" disabled={busy} value={displayLabel(name)} onChange={e=>setName(e.target.value)} />
+            <div className="breadcrumb"><label htmlFor="flow-name">Nombre del flujo</label></div>
+            <input id="flow-name" aria-label="Nombre del flujo" className="workflow-name" disabled={busy} value={displayLabel(name)} onChange={e=>setName(e.target.value)} />
           </div>
           <div className="toolbar-actions">
             <label className="select-wrap"><span className="sr-only">Elegir una plantilla</span><select disabled={busy} value="" onChange={e=>{const f=templates.find(t=>t.id===e.target.value); if(f) load(f,false);}}><option value="">Plantillas</option>{templates.map(t=><option key={t.id} value={t.id}>{displayLabel(t.name)}</option>)}</select><ChevronDown size={15}/></label>
@@ -620,11 +624,11 @@ function App() {
 
         <div className="canvas-wrap" ref={canvasRef}>
           <div className="canvas-caption"><span className="live-dot"/> Tu lienzo <span className="caption-detail">· Arrastra para mover y conecta los puntos</span></div>
-          <ReactFlow ariaLabelConfig={ariaLabels} nodes={displayed} edges={edges.map(edge => ({...edge, animated: running, ariaLabel: `Conexión de ${displayLabel(nodes.find(n => n.id === edge.source)?.data.label || edge.source)} a ${displayLabel(nodes.find(n => n.id === edge.target)?.data.label || edge.target)}`})) as Edge[]} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} onNodeClick={(_,n)=>setSelected(n.id)} onPaneClick={()=>setSelected('')} nodesDraggable={!busy} nodesConnectable={!busy} elementsSelectable={!busy} deleteKeyCode={busy ? null : ['Backspace','Delete']} minZoom={0.2}><FitCanvas version={fitVersion} container={canvasRef}/><Background gap={24} size={1.3} color="#cbd4e2"/><Controls showInteractive={false}/></ReactFlow>
+          <ReactFlow ariaLabelConfig={ariaLabels} nodes={displayed} edges={edges.map(edge => ({...edge, animated: running, ariaLabel: `Conexión de ${displayLabel(nodes.find(n => n.id === edge.source)?.data.label || edge.source)} a ${displayLabel(nodes.find(n => n.id === edge.target)?.data.label || edge.target)}`})) as Edge[]} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} onNodeClick={(_,n)=>setSelected(n.id)} onPaneClick={()=>setSelected('')} nodesDraggable={!busy} nodesConnectable={!busy} elementsSelectable={!busy} deleteKeyCode={busy ? null : ['Backspace','Delete']} minZoom={0.2}><FitCanvas version={fitVersion} container={canvasRef}/><Background gap={24} size={1.3} color="#c7c2d8"/><Controls showInteractive={false}/></ReactFlow>
           <div className="canvas-footer"><span><span className="live-dot"/> {nodes.length} nodos</span><span>{edges.length} conexiones</span></div>
         </div>
 
-        <div className="test-panel panel">
+        <div id="pruebas" className="test-panel panel">
           <div className="test-heading">
             <div>
               <span className="test-symbol">{tab === 'chat' ? <MessageCircle size={17}/> : tab === 'records' ? <Database size={17}/> : tab === 'notifications' ? <Bell size={17}/> : <Zap size={17}/>}</span>
@@ -634,24 +638,24 @@ function App() {
               </div>
             </div>
             <div className="tabs">
-              <button className={tab==='chat'?'active':''} onClick={()=>setTab('chat')}>Chat WhatsApp</button>
-              <button className={tab==='notifications'?'active':''} onClick={()=>setTab('notifications')}>Notificaciones{notifications.length ? ` (${notifications.length})` : ''}</button>
-              <button className={tab==='records'?'active':''} onClick={()=>{setTab('records'); refreshRecords().catch(e=>setError(e.message));}}>Registros</button>
-              <button className={tab==='test'?'active':''} onClick={()=>setTab('test')}>Detalle</button>
+              <button aria-pressed={tab==='chat'} className={tab==='chat'?'active':''} onClick={()=>setTab('chat')}>Chat WhatsApp</button>
+              <button aria-pressed={tab==='notifications'} className={tab==='notifications'?'active':''} onClick={()=>setTab('notifications')}>Notificaciones{notifications.length ? ` (${notifications.length})` : ''}</button>
+              <button aria-pressed={tab==='records'} className={tab==='records'?'active':''} onClick={()=>{setTab('records'); refreshRecords().catch(e=>setError(e.message));}}>Registros</button>
+              <button aria-pressed={tab==='test'} className={tab==='test'?'active':''} onClick={()=>setTab('test')}>Detalle</button>
             </div>
           </div>
 
           {tab === 'chat' ? (
             <div className="wa-shell">
               <div className="wa-topbar">
-                <div className="wa-avatar">✦</div>
+                <img className="wa-avatar" src="/brand/nodaly-icon.png" width="32" height="32" alt=""/>
                 <div className="wa-peer">
                   <strong>{displayLabel(name)} · Bot</strong>
                   <small>{running ? 'escribiendo…' : run?.used_llm ? `en línea · OpenRouter (${run.llm_model})` : 'en línea · conectado al flujo'}</small>
                 </div>
                 <div className="wa-chips">
                   {quickPrompts.map(q => (
-                    <button key={q} className="wa-chip" disabled={busy || !nodes.length} onClick={() => execute(false, q)}>{q}</button>
+                    <button key={q} className="wa-chip" disabled={busy || !nodes.length} onClick={() => execute(false, q)}>{useStockMessage ? 'Probar con datos de ejemplo' : q}</button>
                   ))}
                 </div>
                 {chatHistory.length > 0 && (
@@ -663,7 +667,7 @@ function App() {
                 {!chatHistory.length ? (
                   <div className="wa-empty">
                     <MessageCircle size={22}/>
-                    <p>Envía un mensaje o haz clic en una sugerencia para conversar con el bot usando tus nodos conectados.</p>
+                    <p>{useStockMessage ? 'Pega tres columnas desde Excel: Producto, Existencias y Mínimo. También puedes separar los valores con punto y coma.' : 'Envía un mensaje o haz clic en una sugerencia para conversar con el bot usando tus nodos conectados.'}</p>
                   </div>
                 ) : (
                   chatHistory.map(item => (
@@ -747,13 +751,17 @@ function App() {
               </div>
 
               <form className="wa-composer" onSubmit={e => { e.preventDefault(); execute(); }}>
-                <input
+                {useStockMessage ? <textarea
+                  aria-label="Tabla de inventario" rows={3} maxLength={12000} disabled={busy}
+                  value={message} onChange={e => setMessage(e.target.value)}
+                  placeholder={'Producto;Existencias;Mínimo\nCafé;2;6'}
+                /> : <input
                   aria-label="Mensaje de chat"
                   disabled={busy || !nodes.length}
                   value={message}
                   onChange={e => setMessage(e.target.value)}
-                  placeholder="Escribe un mensaje como en WhatsApp…"
-                />
+                  placeholder={inventoryNode ? 'Escribe «Revisar inventario»' : 'Escribe un mensaje como en WhatsApp…'}
+                />}
                 <button type="submit" className="button primary" disabled={busy || !nodes.length || !message.trim()}>
                   <Send size={14}/> Enviar
                 </button>
@@ -935,7 +943,7 @@ function App() {
         </div>
       </section>
 
-      <aside className={`inspector panel ${busy ? 'editing-disabled' : ''}`} aria-disabled={busy}>
+      <aside id="inspector" className={`inspector panel ${busy ? 'editing-disabled' : ''}`} aria-disabled={busy}>
         <div className="inspector-head"><div><span className="section-kicker">CONFIGURACIÓN DEL NODO</span><h2>{current ? 'Configurar nodo' : 'Selecciona un nodo'}</h2></div>{current && <button className="icon-button" aria-label="Cerrar configuración del nodo" onClick={()=>setSelected('')}><X size={18}/></button>}</div>
         {current ? <>
           <div className="selected-card"><span className={`node-icon ${meta(current.type).color}`}>{meta(current.type).icon}</span><div><strong>{displayLabel(current.data.label)}</strong><small>{meta(current.type).description}</small></div><span className="selected-dot"/></div>
@@ -971,6 +979,13 @@ function Settings({node, docs, records, nodes, update, upload, inspectDoc, remov
   const c: Config = node.data.config; const value = (k:string) => String(c[k] ?? '');
   const knownCollections = [...new Set(['expenses', ...records.map(r => r.collection || 'expenses'), ...nodes.filter(n => n.type === 'register' || n.type === 'query').map(n => String(n.data.config?.collection || 'expenses')).filter(col => col && col !== 'all')])];
 
+  if (node.type === 'inventory') return <>
+    <label>Tabla de existencias (opcional)<textarea rows={6} maxLength={12000} value={value('stock_table')} onChange={e=>update('stock_table',e.target.value)} placeholder={'Producto;Existencias;Mínimo\nCafé;2;6'}/>
+      <span className="field-help">Pega tres columnas desde Excel o usa punto y coma. Una fila por producto, con cantidades enteras no negativas. Si dejas la tabla vacía, el flujo leerá las filas del mensaje.</span>
+    </label>
+    <div className="hint"><strong>Reutilizar un conteo</strong><p>Guarda el flujo con la tabla para usar ese conteo en futuras ejecuciones. Edita la tabla cuando cambien las existencias.</p></div>
+  </>;
+  if (node.type === 'restock') return <div className="hint"><strong>Lista de compra</strong><p>Conecta Leer inventario antes de este nodo. Para cada producto por debajo del mínimo, calcula las unidades que faltan. Conecta Exportar archivo para descargar la lista.</p></div>;
   if (node.type === 'message') {
     const token = value('telegram_token');
     const botUsername = value('telegram_bot_username');

@@ -39,9 +39,29 @@ class API(unittest.TestCase):
             self.assertEqual(bool(result['sources']),found)
 
     def test_templates_and_graph_validation(self):
-        templates = self.c.get('/api/templates').json(); self.assertEqual(len(templates),3)
+        templates = self.c.get('/api/templates').json(); self.assertEqual([t['id'] for t in templates], ['assistant','capture','report','restock'])
         a=templates[0]; self.assertEqual(self.c.post('/api/run',json={**a,'run_id':'x','confirm':False}).status_code,200)
         self.assertEqual(self.c.post('/api/run',json={'nodes':a['nodes'],'edges':[], 'message':'x','run_id':'bad','confirm':False}).status_code,422)
+    def test_inventory_replenishment(self):
+        flow=next(t for t in self.c.get('/api/templates').json() if t['id']=='restock')
+        def run(message):
+            return self.c.post('/api/run',json={**flow,'message':message,'run_id':'stock-test'}).json()
+        result=run('Producto\tExistencias\tMínimo\nCafé\t2\t6\nTé\t5\t5\nPan\t8\t4')
+        self.assertEqual(result['status'],'completed')
+        self.assertEqual(result['export_file']['rows'],[{'Producto':'Café','Existencias':2,'Mínimo':6,'Comprar':4}])
+        self.assertIn('Café: 4',result['reply'])
+        for bad in ('Café;2;6\nTé;-1;4','Café;2;6\ncafé;1;3'):
+            result=run(bad)
+            self.assertEqual(result['status'],'error')
+            self.assertIn('2',result['error'])
+            self.assertNotIn('export_file',result)
+        next(n for n in flow['nodes'] if n['type']=='inventory')['data']['config']['stock_table']='Café;6;6'
+        self.assertEqual(run('Revisar')['reply'],'No necesitas reponer productos.')
+        flow['nodes']=[n for n in flow['nodes'] if n['type']!='inventory']
+        flow['edges']=[e for e in flow['edges'] if 'inventory' not in (e['source'],e['target'])]
+        flow['edges'].append({'source':'message','target':'restock'})
+        self.assertIn('Leer inventario',run('Revisar')['detail'])
+
     def test_upload_and_persistence(self):
         self.assertEqual(self.c.post('/api/documents',files={'file':('bad.exe',b'x')}).status_code,422)
         d=self.c.post('/api/documents',files={'file':('test.txt',b'The moon is blue.')}).json(); self.assertIn(d,self.c.get('/api/documents').json())

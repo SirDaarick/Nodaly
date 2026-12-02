@@ -266,5 +266,24 @@
       }
     ],
     "message": "Muestra todos los gastos."
+  },
+  {
+    "id": "restock",
+    "name": "Reposición de inventario",
+    "description": "Pega tus existencias y descarga una lista con las unidades que faltan.",
+    "message": "Producto;Existencias;Mínimo\nCafé;2;6\nTé;5;5\nAzúcar;0;3",
+    "nodes": [
+      { "id": "message", "type": "message", "position": { "x": 80, "y": 80 }, "data": { "label": "Recibir mensaje", "config": {} } },
+      { "id": "inventory", "type": "inventory", "position": { "x": 300, "y": 80 }, "data": { "label": "Leer inventario", "config": { "stock_table": "" } } },
+      { "id": "restock", "type": "restock", "position": { "x": 520, "y": 80 }, "data": { "label": "Calcular reposición", "config": {} } },
+      { "id": "export", "type": "export", "position": { "x": 740, "y": 80 }, "data": { "label": "Exportar lista de compra", "config": { "format": "xlsx", "filename": "lista-de-compra", "title": "Lista de compra" } } },
+      { "id": "reply", "type": "reply", "position": { "x": 960, "y": 80 }, "data": { "label": "Responder", "config": {} } }
+    ],
+    "edges": [
+      { "id": "message-inventory", "source": "message", "target": "inventory" },
+      { "id": "inventory-restock", "source": "inventory", "target": "restock" },
+      { "id": "restock-export", "source": "restock", "target": "export" },
+      { "id": "export-reply", "source": "export", "target": "reply" }
+    ]
   }
 ]

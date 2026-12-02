@@ -143,7 +143,7 @@ def mode():
     return 'live' if all(os.environ.get(k) for k in ('NODALY_AI_URL','NODALY_AI_KEY','NODALY_AI_MODEL')) else 'demo'
 def fail(msg): raise HTTPException(422,detail=msg)
 
-def node(kind,x,config=None): return {'id':kind,'type':kind,'position':{'x':x,'y':80 if kind!='knowledge' else 250},'data':{'label':{'message':'Recibir mensaje','knowledge':'Base de conocimiento','agent':'Agente de IA','reply':'Respuesta','register':'Registrar información','query':'Consultar registros','report':'Generar informe','export':'Exportar archivo'}[kind],'config':config or {}}}
+def node(kind,x,config=None): return {'id':kind,'type':kind,'position':{'x':x,'y':80 if kind!='knowledge' else 250},'data':{'label':{'message':'Recibir mensaje','knowledge':'Base de conocimiento','agent':'Agente de IA','reply':'Respuesta','register':'Registrar información','query':'Consultar registros','report':'Generar informe','export':'Exportar archivo','inventory':'Leer inventario','restock':'Calcular reposición'}[kind],'config':config or {}}}
 def template(tid,name,description,kinds,configs,message):
     nodes=[node(k,80+i*220,configs.get(k)) for i,k in enumerate(kinds)]
     actions=[k for k in kinds if k!='knowledge']; edges=[{'id':f'{a}-{b}','source':a,'target':b} for a,b in zip(actions,actions[1:])]
@@ -152,7 +152,11 @@ def template(tid,name,description,kinds,configs,message):
 TEMPLATES=[
  template('assistant','Asistente de documentos','Responde con información de tu base de conocimiento.', ['message','knowledge','agent','reply'],{'knowledge':{'text':'Nodaly es una herramienta visual de flujos de trabajo para demostraciones en clase.','document_ids':[]},'agent':{'mode':'answer','instructions':''},'reply':{'template':''}},'¿Qué es Nodaly?'),
  template('capture','Registro de gastos','Revisa un gasto antes de guardarlo.', ['message','agent','register','reply'],{'agent':{'mode':'extract','instructions':''},'register':{'collection':'expenses'},'reply':{'template':''}},'Hoy gasté 12.50 en almuerzo (comida).'),
- template('report','Informe de gastos','Filtra y resume los gastos.', ['message','agent','query','report','reply'],{'agent':{'mode':'query','instructions':''},'query':{'collection':'expenses','period':'all','category':''},'report':{'amount_field':'amount','group_by':'category','title':'Gastos'},'reply':{'template':''}},'Muestra todos los gastos.')]
+ template('report','Informe de gastos','Filtra y resume los gastos.', ['message','agent','query','report','reply'],{'agent':{'mode':'query','instructions':''},'query':{'collection':'expenses','period':'all','category':''},'report':{'amount_field':'amount','group_by':'category','title':'Gastos'},'reply':{'template':''}},'Muestra todos los gastos.'),
+ template('restock','Reposición de inventario','Pega tus existencias y descarga una lista con las unidades que faltan.',
+          ['message','inventory','restock','export','reply'],
+          {'inventory':{'stock_table':''},'export':{'format':'xlsx','filename':'lista-de-compra','title':'Lista de compra'}},
+          'Producto;Existencias;Mínimo\nCafé;2;6\nTé;5;5\nAzúcar;0;3')]
 
 class Graph(BaseModel):
     name:str='Flujo de trabajo'; nodes:list[dict]; edges:list[dict]
@@ -267,7 +271,7 @@ def format_record_line(r):
 
 def validate(nodes,edges):
     if not nodes or len(nodes)>30 or len(edges)>60: fail('El grafo debe contener entre 1 y 30 nodos y hasta 60 conexiones')
-    if any(not isinstance(n,dict) or not isinstance(n.get('id'),str) or not n['id'] or n.get('type') not in ('message','knowledge','agent','reply','register','query','report','export') or not isinstance(n.get('data',{}),dict) or not isinstance(n.get('data',{}).get('config',{}),dict) for n in nodes): fail('Nodo no válido')
+    if any(not isinstance(n,dict) or not isinstance(n.get('id'),str) or not n['id'] or n.get('type') not in ('message','knowledge','agent','reply','register','query','report','export','inventory','restock') or not isinstance(n.get('data',{}),dict) or not isinstance(n.get('data',{}).get('config',{}),dict) for n in nodes): fail('Nodo no válido')
     for n in nodes:
         typ=n['type']; cfg=n.get('data',{}).get('config',{})
         for key,limit in {'instructions':4000,'template':4000,'category':100,'title':200,'text':24000,'filename':120,'fields':1000,'collection':100,'telegram_token':200,'telegram_chat_id':100,'include_collection':100,'amount_field':100,'group_by':100,'trigger_mode':40}.items():
@@ -302,6 +306,8 @@ def validate(nodes,edges):
     if len(order)!=len(actions) or by[order[-1]]['type']!='reply': fail('Conecta todas las acciones desde Recibir mensaje hasta Respuesta')
     for i,ident in enumerate(order):
         typ=by[ident]['type']; cfg=by[ident].get('data',{}).get('config',{})
+        if typ=='inventory' and by[order[i-1]]['type']!='message': fail('Conecta Recibir mensaje antes de Leer inventario.')
+        if typ=='restock' and by[order[i-1]]['type']!='inventory': fail('Conecta Leer inventario antes de Calcular reposición.')
         if typ=='agent' and cfg.get('mode') not in ('answer','extract','query'): fail('Elige un modo válido para el agente de IA')
         if typ in ('register','query'):
             col=str(cfg.get('collection','expenses')).strip()
@@ -535,6 +541,28 @@ def _row_to_export_dict(r):
         return {'Tabla':r.get('collection','registro'),'Fecha':r.get('date',''),**{k:v for k,v in r['data'].items() if k not in ('date','fecha')}}
     return {'Fecha':r.get('date',''),'Concepto':r.get('concept',''),'Categoría':r.get('category',''),'Importe':r.get('amount','')}
 
+def read_inventory(text):
+    if not isinstance(text,str) or len(text)>12000:
+        raise ValueError('El inventario admite hasta 12 000 caracteres.')
+    rows=[]; seen=set()
+    for i,line in enumerate(text.split('\n'),1):
+        if not line.strip(): continue
+        cells=[s.strip() for s in line.split('\t' if '\t' in line else ';')]
+        if not rows and [s.lower() for s in cells]==['producto','existencias','mínimo']: continue
+        if len(cells)!=3 or not cells[0] or not all(re.fullmatch('[0-9]{1,9}',s) for s in cells[1:]):
+            raise ValueError(f'Fila {i}: usa Producto;Existencias;Mínimo, con cantidades enteras de 0 a 999999999.')
+        name,stock,minimum=cells
+        if name.lower() in seen: raise ValueError(f'Fila {i}: producto repetido ({name}). Usa una fila por producto.')
+        seen.add(name.lower())
+        rows.append({'Producto':name,'Existencias':int(stock),'Mínimo':int(minimum)})
+    if not rows: raise ValueError('Agrega al menos un producto al inventario.')
+    return {'filas':rows,'resumen':'Existencias por producto:\n'+'\n'.join(f"- {r['Producto']}: {r['Existencias']} (mínimo: {r['Mínimo']})" for r in rows)}
+
+def plan_restock(sheet):
+    rows=[{**r,'Comprar':r['Mínimo']-r['Existencias']} for r in sheet['filas'] if r['Existencias']<r['Mínimo']]
+    summary='Lista de compra:\n'+'\n'.join(f"- {r['Producto']}: {r['Comprar']}" for r in rows)
+    return {'filas':rows,'resumen':summary if rows else 'No necesitas reponer productos.'}
+
 @app.post('/api/run')
 def run(body:Run):
     by,order,contexts=validate(body.nodes,body.edges)
@@ -545,10 +573,18 @@ def run(body:Run):
     cut_mode=has_register and not body.confirm and is_cut_request(body.message)
     pending=None; pending_collection=reg_col; steps=[]; previous=body.message; last_rows=None; result={'run_id':body.run_id,'status':'completed','mode':mode(),'steps':steps,'reply':''}; sources=[]
     skip_register_flow=False; agent_reply_text=''; did_commit_single=False
+    stock_sheet=None
     try:
         for idx,ident in enumerate(order):
             n=by[ident]; typ=n['type']; cfg=n.get('data',{}).get('config',{}); output=previous
             if typ=='message': output=body.message
+            elif typ=='inventory':
+                table=cfg.get('stock_table','')
+                stock_sheet=read_inventory(body.message if isinstance(table,str) and not table.strip() else table)
+                output=stock_sheet
+            elif typ=='restock':
+                stock_sheet=plan_restock(previous)
+                output=stock_sheet
             elif typ=='agent':
                 kind=cfg['mode']; sources=knowledge(contexts[ident],by)
                 for context_id in contexts[ident]: steps.append({'node_id':context_id,'status':'completed','output':{'sources':len(sources)}})
@@ -638,7 +674,10 @@ def run(body:Run):
                     steps.append({'node_id':ident,'status':'skipped','output':'Omitido (se exporta al pedir el corte)'})
                     continue
                 fmt=cfg.get('format','xlsx'); fname=(cfg.get('filename') or 'reporte-nodaly').strip() or 'reporte-nodaly'
-                if isinstance(previous,list):
+                if stock_sheet is not None and previous is stock_sheet:
+                    exp_rows=stock_sheet['filas']; exp_summary=stock_sheet['resumen']
+                    exp_title=cfg.get('title') or 'Inventario'
+                elif isinstance(previous,list):
                     exp_rows=[_row_to_export_dict(r) for r in previous if isinstance(r,dict)]
                     exp_title=cfg.get('title') or 'Tabla de registros'
                     exp_summary=f"Se exportaron {len(exp_rows)} registros."
@@ -667,6 +706,8 @@ def run(body:Run):
                 if template and not cut_mode:
                     values=previous if isinstance(previous,dict) else {'output':str(previous)}
                     output=re.sub(r'\{([a-zA-Z0-9_áéíóúÁÉÍÓÚñÑ]+)\}',lambda m:str(values.get(m.group(1),m.group(0))),template)
+                elif stock_sheet is not None and previous is stock_sheet:
+                    output=stock_sheet['resumen']
                 elif isinstance(previous,dict) and 'amount' in previous and 'concept' in previous:
                     output=f"Gasto registrado: {previous['concept']}, importe {previous['amount']}, fecha {previous['date']}."
                 elif isinstance(previous,dict) and 'groups' in previous:

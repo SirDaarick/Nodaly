@@ -116,3 +116,72 @@
 .wa-dot:nth-child(2){animation-delay:.18s}
 .wa-dot:nth-child(3){animation-delay:.36s}
 @keyframes wa-bounce{0%,80%,100%{transform:scale(.75);opacity:.45}40%{transform:scale(1.1);opacity:1}}
+
+/* Studio identity: indigo for actions and selection; node colors retain their meaning. */
+:root{--ink:#190e48;--iris:#584292;--mist:#f5f4fa;--line:#dddbe8;--muted:#625e73;background:var(--mist);color:var(--ink)}
+.studio-logo{display:block;object-fit:contain}
+.topbar{border-bottom-color:var(--line);gap:20px}
+.top-actions{gap:8px;flex-wrap:wrap}
+.studio-shortcuts{display:none}
+.panel,.canvas-wrap{border:1px solid var(--line);border-radius:14px;box-shadow:none}
+.sidebar-heading h2,.inspector-head h2,.test-heading h2,.node-copy strong,.library-item strong{color:var(--ink)}
+.library-item strong,.selected-card strong,.node-copy strong,.settings label{font-size:12px}
+.muted,.library-item small,.selected-card small,.node-copy small,.settings-intro,.field-help,.test-heading p,.inspector-foot,.caption-detail,.top-title span{color:var(--muted)}
+.library-item small,.node-copy small,.field-help,.test-heading p{font-size:11px}
+.library-list{gap:2px}
+.library-item{border-radius:8px;padding-block:10px}
+.library-item:hover,.library-item:focus-visible{transform:none;background:#f1eef9;border-color:#ded7ed}
+.library-tip{margin-top:20px;background:var(--mist);color:var(--ink)}
+.library-tip svg{flex:none}
+.library-tip p,.tabs button{color:var(--muted)}
+.canvas-toolbar{position:relative;align-items:center;background:var(--ink);border-radius:14px 14px 0 0;padding:18px 20px;gap:10px;color:white}
+.canvas-toolbar .breadcrumb{color:#d0c7e9;font-size:11px}
+.workflow-name{color:white;font-size:clamp(20px,1.7vw,28px);width:100%;max-width:440px;border-bottom:1px solid #81769d;border-radius:0}
+.canvas-toolbar>div:first-child{flex:1 1 230px}
+.toolbar-actions{padding:0;justify-content:flex-start}
+.button,.select-wrap{box-shadow:none;border-color:var(--line);color:var(--ink)}
+.button.primary,.tabs button.active{background:var(--ink);border-color:var(--ink);color:white;box-shadow:none}
+.canvas-toolbar .secondary,.canvas-toolbar .select-wrap{background:transparent;border-color:#7b7096;color:white}
+.canvas-toolbar select{color:white}
+.canvas-toolbar option{color:var(--ink);background:white}
+.canvas-toolbar .primary{background:white;color:var(--ink);border-color:white}
+.canvas-wrap{background:#f9f8fc;border-top:0;border-radius:0 0 14px 14px;height:clamp(330px,45dvh,530px)}
+.canvas-caption,.canvas-footer{color:#514966}
+.canvas-footer{left:auto;right:14px;bottom:14px;background:white;border:1px solid var(--line);border-radius:20px;padding:5px 10px}
+.canvas-node.react-flow__node,.canvas-node.react-flow__node:hover{border:1px solid #c9c4d7;box-shadow:0 3px 7px #190e4810;border-radius:10px}
+.canvas-node.react-flow__node.is-selected{border-color:var(--iris);box-shadow:0 0 0 3px #58429233}
+.react-flow__handle{background:var(--iris)}
+.react-flow__edge-path{stroke:#8978ac}
+.selected-card,.test-symbol,.count{background:#efeaf7;color:var(--ink)}
+.section-kicker{color:var(--muted)}
+.test-heading{flex-wrap:wrap;gap:12px}
+.tabs{max-width:100%;flex-wrap:wrap;gap:2px}
+.tabs button{padding:8px}
+.wa-avatar{border-radius:9px;background:white}
+.wa-composer input{min-width:0}
+.wa-composer textarea{flex:1;min-width:0;resize:vertical;border:1px solid #dce3ec;border-radius:12px;padding:8px 14px;font:inherit;color:#1f2937}
+@media(max-width:960px){
+  .topbar{height:auto;min-height:66px;flex-wrap:wrap;padding:12px 16px;gap:12px}
+  .top-title,.top-divider{display:none}
+  .studio-shortcuts{display:flex;position:sticky;top:0;z-index:8;justify-content:center;background:white;border-bottom:1px solid var(--line)}
+  .studio-shortcuts a{padding:12px;color:var(--ink);text-decoration:none;font-size:12px;font-weight:700}
+  .workspace [id]{scroll-margin-top:54px}
+}
+@media(max-width:600px){
+  .studio-logo{width:112px;height:auto}
+  .top-actions{margin-left:0;gap:6px}
+  .top-actions .mode{padding:5px 8px}
+  .workspace{gap:12px}
+  .canvas-toolbar{order:0;padding:16px;margin-bottom:-12px}
+  .toolbar-actions{margin-top:12px;padding:0;gap:6px}
+  .canvas-wrap{order:1;height:360px}
+  .library{order:2}
+  .inspector{order:3}
+  .test-panel{order:4;margin:0;padding:14px}
+  .library-item{padding:8px 5px}
+  .library-list,.settings{min-width:0}
+  .settings>*{min-width:0}
+  .wa-chips{margin-left:0}
+  .test-heading p{max-width:none}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}}

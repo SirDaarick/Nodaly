@@ -1,5 +1,5 @@
 import type { NodeChange } from '@xyflow/react';
-export type Kind = 'message' | 'knowledge' | 'agent' | 'reply' | 'register' | 'query' | 'report' | 'export';
+export type Kind = 'message' | 'knowledge' | 'agent' | 'reply' | 'register' | 'query' | 'report' | 'export' | 'inventory' | 'restock';
 export type Config = Record<string, unknown>;
 export type FlowNode = { id: string; type: Kind; position: { x: number; y: number }; data: { label: string; config: Config } };
 export type FlowEdge = { id: string; source: string; target: string; sourceHandle?: string | null; targetHandle?: string | null };
@@ -12,10 +12,14 @@ export const kinds: { type: Kind; label: string; description: string; icon: stri
   { type: 'query', label: 'Consultar registros', description: 'Busca registros guardados', icon: '⌕', color: 'blue' },
   { type: 'report', label: 'Generar informe', description: 'Resume los resultados', icon: '▥', color: 'rose' },
   { type: 'export', label: 'Exportar archivo', description: 'Descarga Excel o PDF', icon: '⇩', color: 'emerald' },
+  { type: 'inventory', label: 'Leer inventario', description: 'Lee existencias y mínimos por producto', icon: '▦', color: 'blue' },
+  { type: 'restock', label: 'Calcular reposición', description: 'Calcula cuántas unidades comprar', icon: '+', color: 'emerald' },
 ];
 export function defaultConfig(type: Kind): Config {
   switch (type) {
     case 'message': return {};
+    case 'inventory': return { stock_table: '' };
+    case 'restock': return {};
     case 'knowledge': return { text: '', document_ids: [] };
     case 'agent': return { mode: 'answer', instructions: '' };
     case 'reply': return { template: '' };

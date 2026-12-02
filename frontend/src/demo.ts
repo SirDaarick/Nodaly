@@ -1,4 +1,5 @@
 import templates from './demo-templates.json';
+import { readInventory, planRestock, type StockSheet } from './inventory';
 import type { StoredDocument } from './documents';
 import {
   answerFromSources,
@@ -563,6 +564,7 @@ export function createDemo() {
 
     const fingerprint = JSON.stringify({ nodes, edges, message });
     let previous: unknown = message;
+    let stockSheet: StockSheet | undefined;
     let lastRows: ExpenseRecord[] | null = null;
     let pendingToCommit: { preview: Record<string, unknown>; collection: string } | null = null;
 
@@ -593,6 +595,15 @@ export function createDemo() {
 
         if (node.type === 'message') {
           output = message;
+        } else if (node.type === 'inventory') {
+          if (order[i - 1]?.type !== 'message') throw new Error('Conecta Recibir mensaje antes de Leer inventario.');
+          const table = cfg.stock_table ?? '';
+          stockSheet = readInventory(typeof table === 'string' && !table.trim() ? message : table);
+          output = stockSheet;
+        } else if (node.type === 'restock') {
+          if (order[i - 1]?.type !== 'inventory' || !stockSheet) throw new Error('Conecta Leer inventario antes de Calcular reposición.');
+          stockSheet = planRestock(stockSheet);
+          output = stockSheet;
         } else if (node.type === 'agent') {
           const mode = String(cfg.mode ?? 'answer');
           const contextIds = contexts.get(node.id) ?? [];
@@ -798,7 +809,10 @@ export function createDemo() {
           let expTitle = String(cfg.title ?? 'Documento generado');
           let expSummary = String(previous ?? '');
 
-          if (Array.isArray(previous)) {
+          if (stockSheet && previous === stockSheet) {
+            expRows = stockSheet.filas;
+            expSummary = stockSheet.resumen;
+          } else if (Array.isArray(previous)) {
             expRows = (previous as ExpenseRecord[]).map(toExportRow);
             expTitle = String(cfg.title ?? 'Tabla de registros');
             expSummary = `Se exportaron ${expRows.length} registros.`;
@@ -834,6 +848,8 @@ export function createDemo() {
             output = template.replace(/\{([a-zA-Z0-9_áéíóúÁÉÍÓÚñÑ]+)\}/g, (match, key) =>
               key in values ? String(values[key]) : match,
             );
+          } else if (stockSheet && previous === stockSheet) {
+            output = stockSheet.resumen;
           } else if (previous && typeof previous === 'object' && !Array.isArray(previous) && 'amount' in previous && 'concept' in previous) {
             const p = previous as Omit<ExpenseRecord, 'id'>;
             output = `Gasto registrado: ${p.concept}, importe $${p.amount}, fecha ${p.date}.`;

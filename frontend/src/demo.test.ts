@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 import * as XLSX from 'xlsx';
 import { createDemo } from './demo';
 import { parseSpreadsheetBuffer } from './documents';
+import type { FlowEdge, FlowNode } from './model';
 import type fixture from './demo-templates.json';
 
 describe('browser showcase', () => {
-  it('runs all three templates with real knowledge, extraction, and reporting', async () => {
+  it('keeps the knowledge, extraction, and reporting templates available', async () => {
     const api = createDemo();
     const templates = await api('/templates') as typeof fixture;
-    expect(templates.map(({ id }: { id: string }) => id)).toEqual(['assistant', 'capture', 'report']);
+    expect(templates.map(({ id }: { id: string }) => id)).toEqual(['assistant', 'capture', 'report', 'restock']);
     const run = (id: string, confirm = false, message?: string) => {
       const template = templates.find((flow: { id: string }) => flow.id === id)!;
       return api('/run', { body: JSON.stringify({ ...template, ...(message ? { message } : {}), run_id: id, confirm }) });
@@ -23,6 +24,29 @@ describe('browser showcase', () => {
     expect(await run('capture', true)).toMatchObject({ status: 'completed' });
     expect(await run('report')).toMatchObject({ report: { count: 3, total: '48.75' } });
     expect(await createDemo()('/records')).toHaveLength(2);
+  });
+
+  it('turns stock counts into a purchase list and rejects invalid sheets', async () => {
+    const api = createDemo();
+    const templates = await api('/templates') as { id: string; nodes: FlowNode[]; edges: FlowEdge[] }[];
+    const flow = templates.find(t => t.id === 'restock')!;
+    expect(flow).toBeDefined();
+    const run = (message: string) => api('/run', { body: JSON.stringify({ ...flow, message, run_id: 'stock-test' }) });
+    const result = await run('Producto\tExistencias\tMínimo\nCafé\t2\t6\nTé\t5\t5\nPan\t8\t4');
+    expect(result).toMatchObject({ status: 'completed', reply: expect.stringContaining('Café: 4'), export_file: {
+      rows: [{ Producto: 'Café', Existencias: 2, Mínimo: 6, Comprar: 4 }],
+    } });
+    for (const bad of ['Café;2;6\nTé;-1;4', 'Café;2;6\ncafé;1;3']) {
+      const rejected = await run(bad);
+      expect(rejected).toMatchObject({ status: 'error', error: expect.stringContaining('2') });
+      expect(rejected).not.toHaveProperty('export_file');
+    }
+    Object.assign(flow.nodes.find(n => n.type === 'inventory')!.data.config, { stock_table: 'Café;6;6' });
+    expect(await run('Revisar')).toMatchObject({ reply: 'No necesitas reponer productos.', export_file: { rows: [] } });
+    flow.nodes = flow.nodes.filter(n => n.type !== 'inventory');
+    flow.edges = flow.edges.filter(e => ![e.source, e.target].includes('inventory'));
+    flow.edges.push({ id: 'bad', source: 'message', target: 'restock' });
+    expect(await run('Revisar')).toMatchObject({ status: 'error', error: expect.stringContaining('Leer inventario') });
   });
 
   it('parses an Excel spreadsheet, uploads it, and answers inventory questions', async () => {

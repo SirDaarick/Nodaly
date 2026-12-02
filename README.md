@@ -6,7 +6,20 @@ Editor visual de flujos para una demostración de diez minutos en clase. El HTML
 
 Importa el repositorio con la raíz del proyecto en el directorio principal. El archivo `vercel.json` publica el editor y la presentación como un sitio Vite estático, sin servidor, base de datos ni variables de entorno.
 
-Las tres plantillas muestran resultados de ejemplo, no ejecutan IA ni procesan archivos. Puedes editar el flujo y simular un registro; al recargar se pierde todo cambio. La aplicación local descrita abajo conserva su funcionamiento original.
+### Crear una lista de compra
+
+Abre **Plantillas → Reposición de inventario**. Pega tres columnas desde Excel en el chat o escribe una fila por producto:
+
+```text
+Producto;Existencias;Mínimo
+Café;2;6
+Té;5;5
+Azúcar;0;3
+```
+
+Pulsa **Enviar**. El flujo recomienda **4 unidades de café y 3 de azúcar**; no incluye el té porque ya alcanza su mínimo. Puedes descargar la lista en Excel, sin usar IA ni conectar un proveedor. No se envía ningún pedido ni se modifica el inventario.
+
+Para reutilizar un conteo, pega las filas en la configuración de **Leer inventario** y guarda el flujo. Si dejas esa tabla vacía, cada ejecución usa los datos del mensaje.
 
 Para probar esta versión sin FastAPI: `npm --prefix frontend run dev -- --mode showcase`.
 
