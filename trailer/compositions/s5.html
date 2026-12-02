@@ -1,0 +1,173 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      font-family: "Outfit", "Inter", sans-serif;
+      color: #ffffff;
+    }
+    #s5-bg {
+      position: absolute;
+      inset: 0;
+      background-color: #190e48;
+      background-image: radial-gradient(rgba(223, 216, 247, 0.16) 2px, transparent 2px);
+      background-size: 32px 32px;
+    }
+    #s5-safe {
+      position: absolute;
+      top: 340px;
+      left: 132px;
+      width: 636px;
+      height: 840px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 32px;
+    }
+    .s5-line-mask {
+      overflow: hidden;
+      padding-bottom: 16px;
+    }
+    .s5-hero-line {
+      margin: 0;
+      font-size: 68px;
+      font-weight: 800;
+      line-height: 1.12;
+      letter-spacing: -0.03em;
+      color: #ffffff;
+      display: block;
+    }
+    #s5-node-pill {
+      position: relative;
+      width: 616px;
+      background: #efeaf7;
+      color: #190e48;
+      border-radius: 22px;
+      padding: 24px 30px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.26);
+    }
+    #s5-pill-text {
+      font-size: 52px;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      color: #190e48;
+    }
+    .s5-handle {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: #584292;
+      border: 5px solid #ffffff;
+      flex-shrink: 0;
+    }
+    #s5-sectors {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .s5-sector-chip {
+      padding: 10px 18px;
+      border-radius: 14px;
+      background: #2b1d69;
+      border: 1.5px solid #584292;
+      color: #f5f4fa;
+      font-size: 28px;
+      font-weight: 700;
+    }
+    #s5-light-portal {
+      position: absolute;
+      top: 690px;
+      left: 132px;
+      width: 616px;
+      height: 110px;
+      border-radius: 22px;
+      background: #f9f8fc;
+      z-index: 20;
+      opacity: 0;
+      display: block;
+    }
+  </style>
+
+  <div id="root" data-composition-id="s5" data-width="1080" data-height="1920">
+    <div id="s5-bg" data-layout-ignore></div>
+
+    <div id="s5-safe">
+      <div class="s5-line-mask">
+        <h1 id="s5-l1" class="s5-hero-line">Cualquier giro.</h1>
+      </div>
+
+      <div class="s5-line-mask">
+        <h1 id="s5-l2" class="s5-hero-line">Cero código.</h1>
+      </div>
+
+      <div id="s5-node-pill">
+        <div class="s5-handle" data-layout-ignore></div>
+        <span id="s5-pill-text">Solo une tus nodos</span>
+        <div class="s5-handle" data-layout-ignore></div>
+      </div>
+
+      <div id="s5-sectors">
+        <span id="s5-sec1" class="s5-sector-chip">Archivos</span>
+        <span id="s5-sec2" class="s5-sector-chip">Ventas</span>
+        <span id="s5-sec3" class="s5-sector-chip">Registros</span>
+        <span id="s5-sec4" class="s5-sector-chip">Reportes</span>
+      </div>
+    </div>
+
+    <div id="s5-light-portal" data-layout-ignore></div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    // Crisp vertical mask reveal, then dead still
+    tl.fromTo(
+      "#s5-l1",
+      { yPercent: 105, opacity: 0 },
+      { yPercent: 0, opacity: 1, duration: 0.32, ease: "expo.out" },
+      0.06,
+    );
+    tl.fromTo(
+      "#s5-l2",
+      { yPercent: 105, opacity: 0 },
+      { yPercent: 0, opacity: 1, duration: 0.32, ease: "expo.out" },
+      0.22,
+    );
+
+    tl.fromTo(
+      "#s5-node-pill",
+      { scale: 0.9, opacity: 0 },
+      { scale: 1, opacity: 1, duration: 0.36, ease: "back.out(1.35)" },
+      0.42,
+    );
+
+    ["#s5-sec1", "#s5-sec2", "#s5-sec3", "#s5-sec4"].forEach((sel, idx) => {
+      tl.fromTo(
+        sel,
+        { opacity: 0, y: 14 },
+        { opacity: 1, y: 0, duration: 0.24, ease: "power3.out" },
+        0.64 + idx * 0.07,
+      );
+    });
+
+    // Pill expands solid into light Studio canvas for S6 End Card
+    tl.fromTo(
+      "#s5-light-portal",
+      { opacity: 0 },
+      { opacity: 1, duration: 0.1, ease: "power2.out" },
+      2.6,
+    );
+    tl.fromTo(
+      "#s5-light-portal",
+      { scaleX: 1, scaleY: 1 },
+      { scaleX: 4.5, scaleY: 32, duration: 0.38, ease: "power3.in" },
+      2.6,
+    );
+
+    window.__timelines["s5"] = tl;
+  </script>
+</template>

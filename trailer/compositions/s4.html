@@ -1,0 +1,251 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      font-family: "Outfit", "Inter", sans-serif;
+      color: #190e48;
+    }
+    #s4-bg {
+      position: absolute;
+      inset: 0;
+      background-color: #f1eef9;
+      background-image: radial-gradient(#cbc3e3 2px, transparent 2px);
+      background-size: 28px 28px;
+    }
+    #s4-safe {
+      position: absolute;
+      top: 304px;
+      left: 132px;
+      width: 636px;
+      height: 916px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    #s4-title {
+      margin: 0;
+      font-size: 56px;
+      font-weight: 800;
+      line-height: 1.07;
+      letter-spacing: -0.03em;
+      color: #190e48;
+    }
+    .s4-emerald {
+      color: #0b6948;
+    }
+    #s4-pipeline {
+      width: 636px;
+      background: #ffffff;
+      border: 2px solid #d5cfe8;
+      border-radius: 22px;
+      padding: 20px 22px;
+      box-shadow: 0 12px 28px rgba(25, 14, 72, 0.08);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .s4-step {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      border-radius: 16px;
+      background: #f9f8fc;
+      border: 2px solid #e1ddef;
+    }
+    .s4-step-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .s4-dot {
+      width: 46px;
+      height: 46px;
+      border-radius: 13px;
+      font-size: 28px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .d-teal { background: #e1f8f5; color: #0f6b63; }
+    .d-purple { background: #eeeafd; color: #4a35b8; }
+    .d-emerald { background: #e6f9f0; color: #0b6948; }
+    .s4-step-name {
+      font-size: 30px;
+      font-weight: 700;
+      color: #190e48;
+    }
+    .s4-status {
+      padding: 6px 14px;
+      border-radius: 12px;
+      background: #edf9f6;
+      color: #0b6948;
+      font-size: 28px;
+      font-weight: 800;
+    }
+    #s4-outputs {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .s4-out-card {
+      width: 636px;
+      background: #ffffff;
+      border: 2px solid #25b49b;
+      border-radius: 20px;
+      padding: 20px 24px;
+      box-shadow: 0 14px 32px rgba(15, 107, 99, 0.12);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .s4-out-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s4-out-tag {
+      padding: 6px 14px;
+      border-radius: 10px;
+      background: #e6f9f0;
+      color: #0b6948;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 28px;
+      font-weight: 700;
+    }
+    .s4-out-file {
+      font-size: 32px;
+      font-weight: 800;
+      color: #190e48;
+    }
+    .s4-out-meta {
+      font-size: 28px;
+      font-weight: 600;
+      color: #4c4660;
+    }
+    #s4-indigo-flood {
+      position: absolute;
+      inset: 0;
+      background: #190e48;
+      z-index: 25;
+      display: block;
+    }
+  </style>
+
+  <div id="root" data-composition-id="s4" data-width="1080" data-height="1920">
+    <div id="s4-bg" data-layout-ignore></div>
+    <svg style="position:absolute;inset:0;pointer-events:none" viewBox="0 0 1080 1920" fill="none" data-layout-ignore>
+      <path d="M -30 1520 C 250 1520, 380 1380, 720 1380 C 900 1380, 980 1540, 1120 1540" stroke="#dad2ee" stroke-width="5" />
+      <circle cx="340" cy="1445" r="13" fill="#25b49b" fill-opacity="0.32" />
+      <circle cx="720" cy="1380" r="13" fill="#584292" fill-opacity="0.28" />
+    </svg>
+
+    <div id="s4-safe">
+      <h1 id="s4-title">
+        Un clic y <span class="s4-emerald">todo corre solo</span>
+      </h1>
+
+      <div id="s4-pipeline">
+        <div id="s4-st1" class="s4-step">
+          <div class="s4-step-left">
+            <div class="s4-dot d-teal">▤</div>
+            <span class="s4-step-name">Archivos leídos</span>
+          </div>
+          <span id="s4-ok1" class="s4-status">✓ Listo</span>
+        </div>
+
+        <div id="s4-st2" class="s4-step">
+          <div class="s4-step-left">
+            <div class="s4-dot d-purple">✦</div>
+            <span class="s4-step-name">Datos procesados</span>
+          </div>
+          <span id="s4-ok2" class="s4-status">✓ Listo</span>
+        </div>
+
+        <div id="s4-st3" class="s4-step">
+          <div class="s4-step-left">
+            <div class="s4-dot d-emerald">⇩</div>
+            <span class="s4-step-name">Entregables creados</span>
+          </div>
+          <span id="s4-ok3" class="s4-status">✓ Listo</span>
+        </div>
+      </div>
+
+      <div id="s4-outputs">
+        <div id="s4-out-1" class="s4-out-card">
+          <div class="s4-out-top">
+            <span class="s4-out-file">Reporte_Operativo.xlsx</span>
+            <span class="s4-out-tag">XLSX</span>
+          </div>
+          <span class="s4-out-meta">✓ Tabla actualizada sin errores</span>
+        </div>
+
+        <div id="s4-out-2" class="s4-out-card">
+          <div class="s4-out-top">
+            <span class="s4-out-file">Resumen_Cliente.pdf</span>
+            <span class="s4-out-tag">PDF</span>
+          </div>
+          <span class="s4-out-meta">✓ Documento generado y enviado</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="s4-indigo-flood" data-layout-ignore style="opacity: 0"></div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    // Whole line and pipeline visible immediately on seam 14.8s, sharpening in cleanly
+    tl.fromTo(
+      "#s4-title",
+      { opacity: 0.75, filter: "blur(6px)" },
+      { opacity: 1, filter: "blur(0px)", duration: 0.18, ease: "power4.out" },
+      0.0,
+    );
+
+    tl.fromTo(
+      "#s4-pipeline",
+      { opacity: 0.85, scale: 0.96 },
+      { opacity: 1, scale: 1, duration: 0.3, ease: "expo.out" },
+      0.0,
+    );
+
+    // Cascade completion checks (0.24s apart)
+    ["#s4-ok1", "#s4-ok2", "#s4-ok3"].forEach((sel, idx) => {
+      tl.fromTo(
+        sel,
+        { opacity: 0, scale: 0.78 },
+        { opacity: 1, scale: 1, duration: 0.28, ease: "back.out(1.4)" },
+        0.34 + idx * 0.24,
+      );
+    });
+
+    // Tangible output files arrive at normal speed and settle crisp
+    tl.fromTo(
+      "#s4-out-1",
+      { opacity: 0, y: 24, scale: 0.96 },
+      { opacity: 1, y: 0, scale: 1, duration: 0.38, ease: "expo.out" },
+      1.15,
+    );
+    tl.fromTo(
+      "#s4-out-2",
+      { opacity: 0, y: 24, scale: 0.96 },
+      { opacity: 1, y: 0, scale: 1, duration: 0.38, ease: "expo.out" },
+      1.42,
+    );
+
+    // Colour flood upward into Studio Indigo (#190e48) for S5 Claim
+    tl.fromTo(
+      "#s4-indigo-flood",
+      { opacity: 1, yPercent: 100 },
+      { opacity: 1, yPercent: 0, duration: 0.38, ease: "power2.inOut" },
+      4.4,
+    );
+
+    window.__timelines["s4"] = tl;
+  </script>
+</template>

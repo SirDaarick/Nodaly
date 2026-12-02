@@ -1,0 +1,88 @@
+<template>
+  <style>
+    #root { position: absolute; inset: 0; overflow: hidden; background: #eaf0f6; font-family: Outfit, sans-serif; color: #26344c; }
+    .world { position: absolute; inset: 0; }
+    .stage { position: absolute; inset: 0; }
+    .title { position: absolute; left: 120px; top: 300px; width: 768px; font-size: 96px; font-weight: 800; color: #190e48; letter-spacing: -3px; line-height: 1.04; }
+    .card { position: absolute; left: 140px; top: 600px; width: 620px; background: #fff; border-radius: 30px; box-shadow: 12px 16px 36px #b3c2d280, -8px -8px 24px #ffffffb0; }
+    .head { position: absolute; left: 32px; right: 32px; top: 0; height: 88px; display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #eef1f6; }
+    .head strong { font-size: 34px; font-weight: 700; }
+    .ok { height: 52px; padding: 0 20px; border-radius: 16px; background: #e1f8f0; color: #1f9e8c; display: grid; place-items: center; font-size: 28px; font-weight: 800; }
+    .bubble { position: absolute; height: 72px; padding: 0 26px; display: flex; align-items: center; border-radius: 22px; font-size: 30px; font-weight: 500; white-space: nowrap; }
+    .in { left: 28px; background: #f1f4f9; color: #33415a; border-bottom-left-radius: 6px; }
+    .out { right: 28px; background: linear-gradient(135deg, #8070f0, #6552df); color: #fff; font-weight: 600; border-bottom-right-radius: 6px; }
+    .row { position: absolute; left: 36px; right: 36px; height: 110px; display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #eef1f6; }
+    .row.th { top: 0; height: 80px; font-size: 28px; color: #9aa5b6; font-weight: 600; }
+    .row .name { font-size: 32px; font-weight: 600; }
+    .row .v { font-size: 42px; font-weight: 800; color: #1f9e8c; }
+    .foot { position: absolute; left: 36px; bottom: 0; height: 80px; display: flex; align-items: center; gap: 12px; font-size: 28px; font-weight: 700; color: #1f9e8c; }
+    .foot i { width: 14px; height: 14px; border-radius: 50%; background: #35c4a9; }
+    .file { position: absolute; left: 32px; right: 32px; height: 104px; display: flex; align-items: center; gap: 22px; border-bottom: 2px solid #eef1f6; }
+    .file b { flex: 1; font-size: 30px; font-weight: 600; color: #33415a; white-space: nowrap; }
+    .tile { flex: none; width: 66px; height: 66px; border-radius: 18px; display: grid; place-items: center; font-size: 22px; font-weight: 800; }
+    .pdf { background: #fff0ee; color: #e0605b; }
+    .xls { background: #e6f9f0; color: #10a874; }
+    .check { flex: none; width: 44px; height: 44px; border-radius: 50%; background: #25b49b; display: grid; place-items: center; }
+    .check svg { width: 26px; height: 26px; fill: none; stroke: #fff; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+    .folder { display: flex; align-items: center; gap: 16px; }
+    .folder svg { width: 44px; height: 44px; fill: #fff2dd; stroke: #e6a13c; stroke-width: 1.8; stroke-linejoin: round; }
+  </style>
+  <div id="root" data-composition-id="payoff" data-width="1080" data-height="1920">
+    <!-- answered chats -->
+    <div id="p1" class="clip world" data-start="0" data-duration="1.6" data-track-index="0">
+      <div id="p1-stage" class="stage">
+        <div class="title">Clientes<br />atendidos</div>
+        <div class="card" style="height:520px">
+          <div class="head"><strong>Mensajes</strong><span class="ok">Al día</span></div>
+          <div class="bubble in" style="top:116px">¿Tienen 20 cajas medianas?</div>
+          <div class="bubble out" id="p1r0" style="top:204px">¡Sí! Te las apartamos</div>
+          <div class="bubble in" style="top:316px">¿Me mandas la cotización?</div>
+          <div class="bubble out" id="p1r1" style="top:404px">Aquí la tienes en PDF</div>
+        </div>
+      </div>
+    </div>
+    <!-- stock up to date -->
+    <div id="p2" class="clip world" data-start="1.6" data-duration="1.6" data-track-index="0">
+      <div id="p2-stage" class="stage">
+        <div class="title">Inventario<br />al día</div>
+        <div class="card" style="height:600px">
+          <div class="row th"><span>Producto</span><span>Stock</span></div>
+          <div class="row" style="top:80px"><span class="name">Cajas medianas</span><span class="v" id="v0">120</span></div>
+          <div class="row" style="top:190px"><span class="name">Rollos de etiqueta</span><span class="v" id="v1">32</span></div>
+          <div class="row" style="top:300px"><span class="name">Tóner negro</span><span class="v" id="v2">18</span></div>
+          <div class="row" style="top:410px"><span class="name">Bolsas kraft</span><span class="v" id="v3">250</span></div>
+          <div class="foot" id="p2-foot"><i></i>Actualizado 9:01</div>
+        </div>
+      </div>
+    </div>
+    <!-- files in one place -->
+    <div id="p3" class="clip world" data-start="3.2" data-duration="1.6" data-track-index="0">
+      <div id="p3-stage" class="stage">
+        <div class="title">Archivos<br />en orden</div>
+        <div class="card" style="height:420px">
+          <div class="head"><span class="folder"><svg viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2.2h8.8A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z" /></svg><strong>Pedidos · Noviembre</strong></span></div>
+          <div class="file" id="pf0" style="top:100px"><span class="tile pdf">PDF</span><b>pedido_0412.pdf</b><span class="check"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg></span></div>
+          <div class="file" id="pf1" style="top:204px"><span class="tile xls">XLS</span><b>inventario_noviembre.xlsx</b><span class="check"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg></span></div>
+          <div class="file" id="pf2" style="top:308px;border-bottom:0"><span class="tile pdf">PDF</span><b>reporte_semanal.pdf</b><span class="check"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    // p1: calm entry, replies land one after another
+    tl.fromTo("#p1-stage", { scale: 1.05, filter: "blur(8px)", opacity: 0.4 }, { scale: 1, filter: "blur(0px)", opacity: 1, duration: 0.3, ease: "expo.out" }, 0);
+    tl.fromTo("#p1r0", { opacity: 0, scale: 0.8, transformOrigin: "100% 100%" }, { opacity: 1, scale: 1, duration: 0.3, ease: "back.out(1.8)" }, 0.3);
+    tl.fromTo("#p1r1", { opacity: 0, scale: 0.8, transformOrigin: "100% 100%" }, { opacity: 1, scale: 1, duration: 0.3, ease: "back.out(1.8)" }, 0.62);
+    tl.to("#p1-stage", { opacity: 0, filter: "blur(8px)", duration: 0.15, ease: "power2.in" }, 1.45);
+    // p2: blur swap, stock values settle from grey to green
+    tl.fromTo("#p2-stage", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.15, ease: "power2.out" }, 1.6);
+    tl.fromTo(["#v0", "#v1", "#v2", "#v3"], { color: "#c5cbd5", scale: 1.3 }, { color: "#1f9e8c", scale: 1, duration: 0.25, stagger: 0.1, ease: "back.out(2)" }, 1.75);
+    tl.fromTo("#p2-foot", { opacity: 0 }, { opacity: 1, duration: 0.2 }, 2.25);
+    tl.to("#p2-stage", { opacity: 0, filter: "blur(8px)", duration: 0.15, ease: "power2.in" }, 3.05);
+    // p3: files file themselves into one folder
+    tl.fromTo("#p3-stage", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.15, ease: "power2.out" }, 3.2);
+    tl.fromTo(["#pf0", "#pf1", "#pf2"], { opacity: 0, x: -120, rotation: -4 }, { opacity: 1, x: 0, rotation: 0, duration: 0.35, stagger: 0.12, ease: "expo.out" }, 3.3);
+    window.__timelines["payoff"] = tl;
+  </script>
+</template>

@@ -1,0 +1,162 @@
+<template>
+  <style>
+    #root { position: absolute; inset: 0; overflow: hidden; font-family: Outfit, sans-serif; background-color: #f3f7fb; background-image: radial-gradient(#d3dce8 2px, transparent 2.5px); background-size: 36px 36px; }
+    .title { position: absolute; left: 120px; top: 300px; width: 780px; font-size: 84px; font-weight: 800; color: #190e48; letter-spacing: -3px; line-height: 1.06; }
+    .title span { display: inline-block; }
+    .accent { color: #6c5ce7; }
+    #bubble { position: absolute; left: 120px; top: 300px; height: 104px; padding: 0 36px; display: flex; align-items: center; background: #fff; border-radius: 34px 34px 34px 8px; box-shadow: 10px 14px 30px #b3c2d280; font-size: 40px; font-weight: 600; color: #26344c; white-space: nowrap; }
+    #view { position: absolute; left: 0; top: 450px; width: 1080px; height: 800px; overflow: hidden; }
+    #flow { position: absolute; left: 160px; top: 20px; width: 600px; height: 1082px; }
+    .node { position: absolute; left: 0; width: 600px; height: 132px; display: flex; align-items: center; gap: 24px; padding: 0 28px 0 24px; background: #fff; border-radius: 28px; box-shadow: 12px 16px 34px #b3c2d290, -8px -8px 22px #ffffffc0; }
+    .ring { position: absolute; inset: -4px; border: 4px solid #8070ed; border-radius: 32px; box-shadow: 0 0 0 10px #796beb22; opacity: 0; }
+    .ntile { flex: none; width: 84px; height: 84px; border-radius: 24px; display: grid; place-items: center; }
+    .ntile svg { width: 42px; height: 42px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .ntile svg.fill { fill: currentColor; stroke: none; }
+    .blue { background: #e6f2fe; color: #4d9be4; }
+    .purple { background: #eeeafd; color: #7663e5; }
+    .amber { background: #fff2dd; color: #e6a13c; }
+    .teal { background: #e1f8f5; color: #20b6aa; }
+    .emerald { background: #e6f9f0; color: #10b981; }
+    .ncopy { position: relative; flex: 1; height: 80px; }
+    .ncopy strong { display: block; font-size: 32px; font-weight: 700; color: #33415a; line-height: 40px; }
+    .ncopy small { position: absolute; left: 0; top: 44px; font-size: 28px; font-weight: 500; color: #76829a; white-space: nowrap; }
+    .ncopy small.res { color: #1f9e8c; font-weight: 700; opacity: 0; }
+    .dot { flex: none; width: 18px; height: 18px; border-radius: 50%; background: #d3d9e2; }
+    .handle { position: absolute; left: 293px; width: 16px; height: 16px; border-radius: 50%; background: #9a8df2; border: 3px solid #fff; }
+    .handle.t { top: -8px; }
+    .handle.b { bottom: -8px; }
+    .edge { position: absolute; left: 298px; width: 5px; height: 58px; border-radius: 3px; background: #a89bf0; transform-origin: 50% 0%; }
+    #pulse { position: absolute; left: 289px; top: 0; width: 24px; height: 24px; border-radius: 50%; background: #6c5ce7; border: 4px solid #fff; box-shadow: 0 4px 10px #6c5ce766; opacity: 0; }
+    #tray { position: absolute; left: 140px; top: 1080px; width: 620px; height: 150px; background: #fff; border-radius: 30px; box-shadow: 12px 16px 36px #b3c2d280; }
+    .chip { position: absolute; top: 33px; }
+    #cur { position: absolute; left: 0; top: 0; width: 64px; height: 64px; }
+    #cur svg { width: 64px; height: 64px; }
+  </style>
+  <div id="root" data-composition-id="build" data-width="1080" data-height="1920">
+    <div id="t-a" class="title"><span>Arrastra</span> <span>un</span> <span>nodo</span></div>
+    <div id="t-b" class="title"><span>Conecta</span> <span>los</span> <span>pasos</span></div>
+    <div id="bubble">¿Tienen 20 cajas medianas?</div>
+    <div id="t-c" class="title"><span>Y</span> <span>deja</span> <span>que</span> <span>fluya</span></div>
+    <div id="t-d" class="title"><span>Lo</span> <span>armas</span> <span>una</span> <span>vez.</span><br /><span class="accent">Trabaja</span> <span class="accent">cada</span> <span class="accent">día.</span></div>
+
+    <div id="view" data-layout-allow-overflow>
+    <div id="flow">
+      <div class="edge" id="e0" style="top:132px"></div>
+      <div class="edge" id="e1" style="top:322px"></div>
+      <div class="edge" id="e2" style="top:512px"></div>
+      <div class="edge" id="e3" style="top:702px"></div>
+      <div class="edge" id="e4" style="top:892px"></div>
+
+      <div class="node" id="n0" style="top:0px"><div class="ring" id="r0"></div><span class="handle b"></span>
+        <span class="ntile blue"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg></span>
+        <span class="ncopy"><strong>Recibir mensaje</strong><small id="d0">Inicia con un mensaje</small><small class="res" id="x0">“¿Tienen 20 cajas medianas?”</small></span><span class="dot" id="s0"></span></div>
+      <div class="node" id="n1" style="top:190px"><div class="ring" id="r1"></div><span class="handle t"></span><span class="handle b"></span>
+        <span class="ntile purple"><svg class="fill" viewBox="0 0 24 24"><path d="M12 2.5l2.2 6.6 6.8 2.4-6.8 2.4L12 20.5l-2.2-6.6L3 11.5l6.8-2.4z" /></svg></span>
+        <span class="ncopy"><strong>Agente de IA</strong><small id="d1">Comprende y decide</small><small class="res" id="x1">Pedido: 20 cajas medianas</small></span><span class="dot" id="s1"></span></div>
+      <div class="node" id="n2" style="top:380px"><div class="ring" id="r2"></div><span class="handle t"></span><span class="handle b"></span>
+        <span class="ntile blue"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg></span>
+        <span class="ncopy"><strong>Consultar registros</strong><small id="d2">Busca registros guardados</small><small class="res" id="x2">Stock actual: 140</small></span><span class="dot" id="s2"></span></div>
+      <div class="node" id="n3" style="top:570px"><div class="ring" id="r3"></div><span class="handle t"></span><span class="handle b"></span>
+        <span class="ntile amber"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" /></svg></span>
+        <span class="ncopy"><strong>Registrar información</strong><small id="d3">Guarda datos en una tabla</small><small class="res" id="x3">Inventario: 140 → 120</small></span><span class="dot" id="s3"></span></div>
+      <div class="node" id="n4" style="top:760px"><div class="ring" id="r4"></div><span class="handle t"></span><span class="handle b"></span>
+        <span class="ntile teal"><svg viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9" /></svg></span>
+        <span class="ncopy"><strong>Responder</strong><small id="d4">Envía una respuesta</small><small class="res" id="x4">“¡Sí! Te las apartamos”</small></span><span class="dot" id="s4"></span></div>
+      <div class="node" id="n5" style="top:950px"><div class="ring" id="r5"></div><span class="handle t"></span>
+        <span class="ntile emerald"><svg viewBox="0 0 24 24"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14" /></svg></span>
+        <span class="ncopy"><strong>Exportar archivo</strong><small id="d5">Descarga Excel o PDF</small><small class="res" id="x5">pedido_0412.pdf listo</small></span><span class="dot" id="s5"></span></div>
+      <div id="pulse"></div>
+    </div>
+    </div>
+
+    <div id="tray">
+      <span class="chip ntile blue" id="c0" style="left:24px"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg></span>
+      <span class="chip ntile purple" id="c1" style="left:122px"><svg class="fill" viewBox="0 0 24 24"><path d="M12 2.5l2.2 6.6 6.8 2.4-6.8 2.4L12 20.5l-2.2-6.6L3 11.5l6.8-2.4z" /></svg></span>
+      <span class="chip ntile blue" id="c2" style="left:220px"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg></span>
+      <span class="chip ntile amber" id="c3" style="left:318px"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" /></svg></span>
+      <span class="chip ntile teal" id="c4" style="left:416px"><svg viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9" /></svg></span>
+      <span class="chip ntile emerald" id="c5" style="left:514px"><svg viewBox="0 0 24 24"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14" /></svg></span>
+    </div>
+
+    <div id="cur"><svg viewBox="0 0 24 24"><path d="M4 2.5 19.5 12l-6.6 1.6-3.3 6.4z" fill="#190e48" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" /></svg></div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const nf = { immediateRender: false };
+    const chipX = (i) => 206 + i * 98; // tray chip centres (absolute)
+    const chipY = 1155;
+    const slotY = (i) => 536 + i * 190; // node centres with the flow at rest
+
+    // ---------- Arrastra ----------
+    tl.fromTo("#tray", { y: 220, opacity: 0 }, { y: 0, opacity: 1, duration: 0.4, ease: "expo.out" }, 0);
+    tl.fromTo("#t-a span", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.13, stagger: 0.08, ease: "power4.out" }, 0.1);
+    tl.set([".node", ".edge"], { opacity: 0 }, 0);
+    gsap.set("#cur", { x: 940, y: 1500, scale: 1 }); // stable baseline for the repeated cursor tweens
+    tl.fromTo("#cur", { x: 940, y: 1500 }, { x: chipX(0), y: chipY, duration: 0.38, ease: "power3.out" }, 0.18);
+
+    const drag = (i, t, dur) => {
+      tl.fromTo("#cur", { scale: 1 }, { scale: 0.86, duration: 0.06, yoyo: true, repeat: 1, ...nf }, t - 0.06);
+      tl.to("#c" + i, { opacity: 0.3, duration: 0.1 }, t);
+      tl.fromTo("#n" + i, { opacity: 0.9, x: chipX(i) - 460, y: chipY - slotY(i), scale: 0.14 },
+        { opacity: 1, x: 0, y: 0, scale: 1, duration: dur, ease: "power2.inOut", immediateRender: false }, t);
+      tl.to("#cur", { x: 460, y: slotY(i), duration: dur, ease: "power2.inOut" }, t);
+      tl.fromTo("#n" + i, { scale: 1.06 }, { scale: 1, duration: 0.22, ease: "back.out(2)", ...nf }, t + dur);
+    };
+    drag(0, 0.6, 0.5);
+    tl.to("#cur", { x: chipX(1), y: chipY, duration: 0.25, ease: "power2.inOut" }, 1.15);
+    drag(1, 1.45, 0.42);
+    tl.to("#cur", { x: chipX(2), y: chipY, duration: 0.2, ease: "power2.inOut" }, 1.92);
+    drag(2, 2.14, 0.34);
+
+    // ---------- Conecta ----------
+    tl.to("#tray", { y: 260, opacity: 0, duration: 0.28, ease: "power3.in" }, 2.55);
+    tl.to("#t-a span", { opacity: 0, filter: "blur(8px)", duration: 0.14, stagger: 0.03, ease: "power2.in" }, 2.5);
+    tl.fromTo("#t-b span", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.13, stagger: 0.08, ease: "power4.out" }, 2.68);
+    tl.to("#cur", { x: 460, y: 602, duration: 0.2, ease: "power2.inOut" }, 2.55);
+    tl.set(".edge", { opacity: 1 }, 2.75);
+    tl.set(".edge", { scaleY: 0 }, 0);
+    tl.fromTo("#e0", { scaleY: 0 }, { scaleY: 1, duration: 0.3, ease: "power2.inOut", ...nf }, 2.8);
+    tl.to("#cur", { y: 662, duration: 0.3, ease: "power2.inOut" }, 2.8);
+    tl.fromTo("#e1", { scaleY: 0 }, { scaleY: 1, duration: 0.2, ease: "power2.out", ...nf }, 3.15);
+    tl.to("#cur", { x: 860, y: 980, duration: 0.35, ease: "power2.inOut" }, 3.2);
+    // camera pans down the flow while the rest of the steps snap in
+    tl.to("#flow", { y: -380, duration: 0.6, ease: "power2.inOut" }, 3.5);
+    [3, 4, 5].forEach((i, k) => {
+      tl.fromTo("#n" + i, { opacity: 0, scale: 0.82 }, { opacity: 1, scale: 1, duration: 0.32, ease: "back.out(1.7)", immediateRender: false }, 3.7 + k * 0.15);
+    });
+    [2, 3, 4].forEach((i, k) => {
+      tl.fromTo("#e" + i, { scaleY: 0 }, { scaleY: 1, duration: 0.16, ease: "power2.out", ...nf }, 4.05 + k * 0.15);
+    });
+    tl.to("#cur", { x: 1200, y: 1500, duration: 0.4, ease: "power3.in" }, 4.2);
+
+    // ---------- Y deja que fluya ----------
+    tl.to("#t-b span", { opacity: 0, filter: "blur(8px)", duration: 0.14, stagger: 0.03, ease: "power2.in" }, 4.6);
+    tl.to("#flow", { y: 0, duration: 0.55, ease: "power2.inOut" }, 4.6);
+    tl.fromTo("#bubble", { opacity: 0, x: -220, filter: "blur(10px)" }, { opacity: 1, x: 0, filter: "blur(0px)", duration: 0.4, ease: "expo.out" }, 5.0);
+    tl.to("#bubble", { x: 50, y: 188, scale: 0.3, opacity: 0, duration: 0.34, ease: "power3.in" }, 5.56);
+    tl.fromTo("#t-c span", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.13, stagger: 0.08, ease: "power4.out" }, 5.95);
+
+    const T = [5.9, 6.4, 6.9, 7.5, 8.0, 8.5];
+    T.forEach((t, i) => {
+      tl.fromTo("#r" + i, { opacity: 0 }, { opacity: 1, duration: 0.12 }, t);
+      tl.to("#s" + i, { backgroundColor: "#25b49b", duration: 0.12 }, t);
+      tl.to("#d" + i, { opacity: 0, duration: 0.1 }, t);
+      tl.fromTo("#x" + i, { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.2, ease: "expo.out" }, t + 0.05);
+      tl.fromTo("#n" + i, { scale: 1.04 }, { scale: 1, duration: 0.25, ease: "power2.out", ...nf }, t);
+      if (i < 5) {
+        tl.to("#r" + i, { opacity: 0, duration: 0.15 }, T[i + 1]);
+        tl.fromTo("#pulse", { opacity: 1, y: 120 + i * 190 }, { opacity: 1, y: 186 + i * 190, duration: T[i + 1] - t - 0.2, ease: "power1.inOut", immediateRender: false }, t + 0.18);
+      }
+    });
+    tl.set("#pulse", { opacity: 0 }, 8.5);
+    tl.to("#flow", { y: -380, duration: 0.5, ease: "power2.inOut" }, 6.95);
+
+    // ---------- pull back: the whole flow ----------
+    tl.to("#t-c span", { opacity: 0, filter: "blur(8px)", duration: 0.14, stagger: 0.03, ease: "power2.in" }, 9.0);
+    tl.to("#r5", { opacity: 0, duration: 0.2 }, 9.0);
+    tl.to("#flow", { y: 90, scale: 0.6, transformOrigin: "50% 0%", duration: 0.7, ease: "power2.inOut" }, 9.0);
+    tl.fromTo("#t-d span", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.13, stagger: 0.08, ease: "power4.out" }, 9.35);
+
+    window.__timelines["build"] = tl;
+  </script>
+</template>

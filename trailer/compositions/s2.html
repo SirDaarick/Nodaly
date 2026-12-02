@@ -1,0 +1,375 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      font-family: "Outfit", "Inter", sans-serif;
+      color: #190e48;
+    }
+    #s2-bg {
+      position: absolute;
+      inset: 0;
+      background-color: #f9f8fc;
+      background-image: radial-gradient(#c7c2d8 2px, transparent 2px);
+      background-size: 28px 28px;
+    }
+    #s2-safe {
+      position: absolute;
+      top: 304px;
+      left: 132px;
+      width: 636px;
+      height: 912px;
+    }
+    #s2-camera {
+      width: 636px;
+      height: 912px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    #s2-title {
+      margin: 0;
+      font-size: 58px;
+      font-weight: 800;
+      line-height: 1.07;
+      letter-spacing: -0.03em;
+      color: #190e48;
+    }
+    .s2-word {
+      display: inline-block;
+      margin-right: 10px;
+    }
+    .s2-word-iris {
+      color: #584292;
+    }
+    #s2-studio-shell {
+      width: 636px;
+      background: #ffffff;
+      border: 2px solid #dddbe8;
+      border-radius: 22px;
+      overflow: hidden;
+      box-shadow: 0 14px 34px rgba(25, 14, 72, 0.09);
+      display: flex;
+      flex-direction: column;
+    }
+    #s2-toolbar {
+      background: #190e48;
+      color: #ffffff;
+      padding: 18px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s2-toolbar-title {
+      font-size: 30px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+    .s2-toolbar-pill {
+      padding: 8px 16px;
+      border-radius: 12px;
+      background: #ffffff;
+      color: #190e48;
+      font-size: 28px;
+      font-weight: 700;
+    }
+    #s2-canvas-area {
+      position: relative;
+      background-color: #f9f8fc;
+      background-image: radial-gradient(#c7c2d8 1.8px, transparent 1.8px);
+      background-size: 24px 24px;
+      padding: 28px 24px 32px 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 68px;
+    }
+    .s2-node {
+      position: relative;
+      width: 584px;
+      background: #ffffff;
+      border: 2px solid #c9c4d7;
+      border-radius: 18px;
+      padding: 20px 22px;
+      box-shadow: 0 6px 16px rgba(25, 14, 72, 0.07);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      z-index: 3;
+    }
+    .s2-node.is-selected {
+      border-color: #584292;
+      box-shadow: 0 0 0 5px rgba(88, 66, 146, 0.18);
+    }
+    .s2-node-head {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .s2-icon-teal {
+      width: 58px;
+      height: 58px;
+      border-radius: 16px;
+      background: #e1f8f5;
+      color: #0f6b63;
+      font-size: 32px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .s2-icon-purple {
+      width: 58px;
+      height: 58px;
+      border-radius: 16px;
+      background: #eeeafd;
+      color: #4a35b8;
+      font-size: 32px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .s2-node-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .s2-node-title {
+      font-size: 32px;
+      font-weight: 700;
+      color: #190e48;
+    }
+    .s2-node-desc {
+      font-size: 28px;
+      font-weight: 600;
+      color: #4c4660;
+    }
+    .s2-chips {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .s2-chip {
+      padding: 6px 14px;
+      border-radius: 10px;
+      background: #efeaf7;
+      color: #190e48;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 28px;
+      font-weight: 700;
+    }
+    .s2-port-bottom {
+      position: absolute;
+      bottom: -11px;
+      left: 282px;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #584292;
+      border: 4px solid #ffffff;
+    }
+    .s2-port-top {
+      position: absolute;
+      top: -11px;
+      left: 282px;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #584292;
+      border: 4px solid #ffffff;
+    }
+    #s2-wire-svg {
+      position: absolute;
+      top: 212px;
+      left: 286px;
+      width: 60px;
+      height: 86px;
+      z-index: 2;
+      overflow: visible;
+    }
+    #s2-cursor {
+      position: absolute;
+      top: 196px;
+      left: 312px;
+      width: 50px;
+      height: 50px;
+      z-index: 8;
+      display: block;
+    }
+  </style>
+
+  <div id="root" data-composition-id="s2" data-width="1080" data-height="1920">
+    <div id="s2-bg" data-layout-ignore></div>
+    <svg style="position:absolute;inset:0;pointer-events:none" viewBox="0 0 1080 1920" fill="none" data-layout-ignore>
+      <path d="M -30 1480 C 240 1480, 360 1660, 740 1660 C 920 1660, 1000 1560, 1120 1560" stroke="#dfd9ef" stroke-width="5" />
+      <circle cx="310" cy="1570" r="13" fill="#584292" fill-opacity="0.25" />
+      <circle cx="740" cy="1660" r="13" fill="#584292" fill-opacity="0.25" />
+    </svg>
+
+    <div id="s2-safe">
+      <div id="s2-camera">
+        <h1 id="s2-title">
+          <span class="s2-word" id="s2-w1">Conecta</span>
+          <span class="s2-word" id="s2-w2">tus</span>
+          <span class="s2-word" id="s2-w3">procesos</span>
+          <span class="s2-word" id="s2-w4">con</span>
+          <span class="s2-word s2-word-iris" id="s2-w5">nodos</span>
+        </h1>
+
+        <div id="s2-studio-shell">
+          <div id="s2-toolbar">
+            <span class="s2-toolbar-title">Estudio de flujos</span>
+            <span class="s2-toolbar-pill">▶ Probar</span>
+          </div>
+
+          <div id="s2-canvas-area">
+            <div id="s2-node-kb" class="s2-node is-selected">
+              <div class="s2-node-head">
+                <div class="s2-icon-teal">▤</div>
+                <div class="s2-node-copy">
+                  <span class="s2-node-title">Base de conocimiento</span>
+                  <span class="s2-node-desc">Añade contexto confiable</span>
+                </div>
+              </div>
+              <div class="s2-chips">
+                <span id="s2-chip-1" class="s2-chip">Catalogo.pdf</span>
+                <span id="s2-chip-2" class="s2-chip">Control.xlsx</span>
+              </div>
+              <div class="s2-port-bottom" data-layout-ignore></div>
+            </div>
+
+            <svg id="s2-wire-svg" viewBox="0 0 60 86" data-layout-ignore>
+              <path
+                id="s2-wire-path"
+                d="M 30 0 C 30 34, 30 52, 30 84"
+                fill="none"
+                stroke="#584292"
+                stroke-width="5"
+                stroke-linecap="round"
+                stroke-dasharray="90"
+                stroke-dashoffset="90"
+              />
+            </svg>
+
+            <div id="s2-node-ai" class="s2-node">
+              <div class="s2-port-top" data-layout-ignore></div>
+              <div class="s2-node-head">
+                <div class="s2-icon-purple">✦</div>
+                <div class="s2-node-copy">
+                  <span class="s2-node-title">Agente de IA</span>
+                  <span class="s2-node-desc">Comprende y decide</span>
+                </div>
+              </div>
+            </div>
+
+            <div id="s2-cursor" data-layout-ignore style="opacity: 0">
+              <svg viewBox="0 0 54 54" width="50" height="50" fill="none">
+                <path
+                  d="M12 8L42 23L27 28L21 43L12 8Z"
+                  fill="#190e48"
+                  stroke="#ffffff"
+                  stroke-width="4"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    // Word-by-word blur-in entrance (no translate, lands dead still)
+    const words = ["#s2-w1", "#s2-w2", "#s2-w3", "#s2-w4", "#s2-w5"];
+    words.forEach((sel, idx) => {
+      tl.fromTo(
+        sel,
+        { opacity: 0, filter: "blur(6px)" },
+        { opacity: 1, filter: "blur(0px)", duration: 0.14, ease: "power4.out" },
+        0.08 + idx * 0.07,
+      );
+    });
+
+    // Studio shell lands crisp from the expanded file card
+    tl.fromTo(
+      "#s2-studio-shell",
+      { opacity: 0.85, scale: 0.96, y: 18 },
+      { opacity: 1, scale: 1, y: 0, duration: 0.36, ease: "expo.out" },
+      0.0,
+    );
+
+    // File chips snap into Base de conocimiento
+    tl.fromTo(
+      "#s2-chip-1",
+      { opacity: 0, scale: 0.88 },
+      { opacity: 1, scale: 1, duration: 0.28, ease: "back.out(1.4)" },
+      0.38,
+    );
+    tl.fromTo(
+      "#s2-chip-2",
+      { opacity: 0, scale: 0.88 },
+      { opacity: 1, scale: 1, duration: 0.28, ease: "back.out(1.4)" },
+      0.52,
+    );
+
+    // Second node arrives ready to receive connection
+    tl.fromTo(
+      "#s2-node-ai",
+      { opacity: 0, y: 24 },
+      { opacity: 1, y: 0, duration: 0.36, ease: "expo.out" },
+      0.72,
+    );
+
+    // Cursor drags wire from port A to port B
+    tl.fromTo(
+      "#s2-cursor",
+      { opacity: 0, x: 40, y: -12 },
+      { opacity: 1, x: 0, y: 0, duration: 0.28, ease: "power3.out" },
+      1.08,
+    );
+    tl.to(
+      "#s2-cursor",
+      { y: 82, duration: 0.52, ease: "power2.inOut" },
+      1.38,
+    );
+    tl.fromTo(
+      "#s2-wire-path",
+      { strokeDashoffset: 90 },
+      { strokeDashoffset: 0, duration: 0.52, ease: "power2.inOut" },
+      1.38,
+    );
+
+    // Tactile snap on Agente de IA when connected
+    tl.fromTo(
+      "#s2-node-ai",
+      { scale: 1 },
+      {
+        scale: 1.03,
+        borderColor: "#584292",
+        boxShadow: "0 0 0 5px rgba(88, 66, 146, 0.2)",
+        duration: 0.16,
+        ease: "power2.out",
+        yoyo: true,
+        repeat: 1,
+      },
+      1.9,
+    );
+
+    // Camera follows wire downward into multi-flow proof (S3) without going blank before cut
+    tl.fromTo(
+      "#s2-camera",
+      { y: 0, opacity: 1 },
+      { y: -56, opacity: 0.65, duration: 0.34, ease: "power3.in" },
+      3.26,
+    );
+
+    window.__timelines["s2"] = tl;
+  </script>
+</template>

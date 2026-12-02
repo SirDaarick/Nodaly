@@ -1,0 +1,62 @@
+<template>
+  <style>
+    #root { position: absolute; inset: 0; overflow: hidden; background: #eaf0f6; font-family: Outfit, sans-serif; }
+    #rv-flood { position: absolute; inset: 0; background: #26344c; }
+    .title { position: absolute; left: 120px; top: 300px; width: 768px; font-size: 96px; font-weight: 800; color: #190e48; letter-spacing: -3px; line-height: 1.04; }
+    .title span { display: inline-block; }
+    .accent { color: #6c5ce7; }
+    .slot { position: absolute; left: 160px; width: 600px; height: 132px; }
+    .frag { position: absolute; left: 0; top: 0; height: 132px; display: flex; align-items: center; gap: 22px; padding: 0 30px; background: #fff; border-radius: 28px; box-shadow: 10px 14px 30px #b3c2d270; font-size: 32px; font-weight: 600; color: #33415a; white-space: nowrap; }
+    .frag.bub { background: #f1f4f9; border-radius: 28px 28px 28px 8px; box-shadow: none; font-weight: 500; }
+    .frag em { font-style: normal; color: #e05e58; font-weight: 800; font-size: 40px; }
+    .tile-f { width: 66px; height: 66px; border-radius: 18px; display: grid; place-items: center; font-size: 22px; font-weight: 800; background: #fff0ee; color: #e0605b; }
+    .node { position: absolute; left: 0; top: 0; width: 600px; height: 132px; display: flex; align-items: center; gap: 24px; padding: 0 28px 0 24px; background: #fff; border-radius: 28px; box-shadow: 12px 16px 34px #b3c2d290, -8px -8px 22px #ffffffc0; }
+    .ntile { flex: none; width: 84px; height: 84px; border-radius: 24px; display: grid; place-items: center; }
+    .ntile svg { width: 42px; height: 42px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .blue { background: #e6f2fe; color: #4d9be4; }
+    .amber { background: #fff2dd; color: #e6a13c; }
+    .emerald { background: #e6f9f0; color: #10b981; }
+    .ncopy strong { display: block; font-size: 32px; font-weight: 700; color: #33415a; }
+    .ncopy small { display: block; font-size: 28px; font-weight: 500; color: #76829a; margin-top: 4px; }
+  </style>
+  <div id="root" data-composition-id="reveal" data-width="1080" data-height="1920">
+    <div id="rv-flood"></div>
+    <div id="rv-q" class="title"><span>¿Y</span> <span>si</span> <span>todo</span><br /><span>se</span> <span>conectara?</span></div>
+    <div id="rv-a" class="title"><span>Así</span> <span>trabaja</span><br /><span class="accent">Nodaly</span></div>
+
+    <div class="slot" id="sl0" style="top:640px">
+      <div class="frag bub" id="fr0">¿Tienen 20 cajas medianas?</div>
+      <div class="node" id="nd0"><span class="ntile blue"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg></span><span class="ncopy"><strong>Recibir mensaje</strong><small>Inicia con un mensaje</small></span></div>
+    </div>
+    <div class="slot" id="sl1" style="top:820px">
+      <div class="frag" id="fr1" style="width:600px;justify-content:space-between">Cajas medianas <em>¿98?</em></div>
+      <div class="node" id="nd1"><span class="ntile amber"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" /></svg></span><span class="ncopy"><strong>Registrar información</strong><small>Guarda datos en una tabla</small></span></div>
+    </div>
+    <div class="slot" id="sl2" style="top:1000px">
+      <div class="frag" id="fr2"><span class="tile-f">PDF</span>cotizacion_FINAL.pdf</div>
+      <div class="node" id="nd2"><span class="ntile emerald"><svg viewBox="0 0 24 24"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14" /></svg></span><span class="ncopy"><strong>Exportar archivo</strong><small>Descarga Excel o PDF</small></span></div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    // colour flood from the slam's ink field to the app ground
+    tl.fromTo("#rv-flood", { opacity: 1 }, { opacity: 0, duration: 0.38, ease: "power2.inOut" }, 0);
+    tl.fromTo("#rv-q span", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.13, stagger: 0.07, ease: "power4.out" }, 0.18);
+    // chaos fragments arrive from three sides
+    tl.fromTo("#fr0", { opacity: 0, x: -260 }, { opacity: 1, x: 0, duration: 0.4, ease: "expo.out" }, 0.15);
+    tl.fromTo("#fr1", { opacity: 0, x: 260 }, { opacity: 1, x: 0, duration: 0.4, ease: "expo.out" }, 0.22);
+    tl.fromTo("#fr2", { opacity: 0, y: 200 }, { opacity: 1, y: 0, duration: 0.4, ease: "expo.out" }, 0.29);
+    tl.set(".node", { opacity: 0 }, 0);
+    // each fragment morphs into the node that handles it
+    [0, 1, 2].forEach((i) => {
+      const t = 0.85 + i * 0.12;
+      tl.to("#fr" + i, { opacity: 0, scaleX: 0.82, filter: "blur(10px)", duration: 0.16, ease: "power3.in" }, t);
+      tl.fromTo("#nd" + i, { opacity: 0, scaleX: 1.18, filter: "blur(12px)" }, { opacity: 1, scaleX: 1, filter: "blur(0px)", duration: 0.24, ease: "power3.out" }, t + 0.1);
+    });
+    tl.to("#rv-q span", { opacity: 0, filter: "blur(8px)", duration: 0.15, stagger: 0.03, ease: "power2.in" }, 1.3);
+    tl.fromTo("#rv-a span", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.14, stagger: 0.09, ease: "power4.out" }, 1.45);
+    // nodes drop into the library tray of the next shot
+    tl.to(".slot", { y: 260, scale: 0.3, opacity: 0, duration: 0.36, stagger: 0.05, ease: "power3.in" }, 2.4);
+    window.__timelines["reveal"] = tl;
+  </script>
+</template>

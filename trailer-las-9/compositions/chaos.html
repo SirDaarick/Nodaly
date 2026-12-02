@@ -1,0 +1,158 @@
+<template>
+  <style>
+    #root { position: absolute; inset: 0; overflow: hidden; background: #eaf0f6; font-family: Outfit, sans-serif; color: #26344c; }
+    .world { position: absolute; inset: 0; }
+    .stage { position: absolute; inset: 0; }
+    .t-small { position: absolute; left: 120px; font-size: 96px; font-weight: 700; color: #26344c; letter-spacing: -2px; line-height: 1; }
+    .t-big { position: absolute; left: 112px; font-size: 260px; font-weight: 800; color: #190e48; letter-spacing: -10px; line-height: 1; }
+    .t-sub { position: absolute; left: 120px; font-size: 60px; font-weight: 600; color: #d86760; letter-spacing: -1px; }
+    .title { position: absolute; left: 120px; top: 300px; width: 768px; font-size: 96px; font-weight: 800; color: #190e48; letter-spacing: -3px; line-height: 1.04; }
+    .card { position: absolute; background: #fff; border-radius: 30px; box-shadow: 12px 16px 36px #b3c2d280, -8px -8px 24px #ffffffb0; }
+    /* chat */
+    #cm-panel { left: 140px; top: 760px; width: 620px; height: 480px; overflow: hidden; }
+    #cm-head { position: absolute; left: 32px; right: 32px; top: 0; height: 88px; display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #eef1f6; }
+    #cm-head strong { font-size: 34px; font-weight: 700; color: #26344c; }
+    #cm-badge { position: relative; width: 96px; height: 56px; border-radius: 18px; background: #ee6f6a; }
+    .count { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 32px; font-weight: 800; opacity: 0; }
+    #cm-body { position: absolute; left: 0; right: 0; top: 90px; bottom: 0; overflow: hidden; }
+    #cm-stack { position: absolute; left: 0; right: 0; top: 0; }
+    .bubble { position: absolute; left: 28px; height: 72px; padding: 0 26px; display: flex; align-items: center; background: #f1f4f9; border-radius: 22px 22px 22px 6px; font-size: 30px; font-weight: 500; color: #33415a; white-space: nowrap; }
+    /* stock sheet */
+    #ci-sheet { left: 140px; top: 600px; width: 620px; height: 560px; }
+    .row { position: absolute; left: 36px; right: 36px; height: 110px; display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #eef1f6; }
+    .row.head { height: 80px; top: 0; font-size: 28px; color: #9aa5b6; font-weight: 600; }
+    .row .name { font-size: 32px; font-weight: 600; color: #26344c; }
+    .val { position: relative; width: 150px; height: 60px; }
+    .val span { position: absolute; right: 0; top: 0; font-size: 42px; font-weight: 800; line-height: 60px; }
+    .val .old { color: #26344c; }
+    .val .bad { color: #e05e58; opacity: 0; }
+    .strike { position: absolute; right: -6px; top: 28px; width: 110px; height: 6px; border-radius: 3px; background: #e05e58; transform-origin: left center; }
+    #ci-note { position: absolute; left: 470px; top: 1010px; width: 300px; height: 200px; padding: 26px; background: #ffe7a8; border-radius: 8px; box-shadow: 6px 10px 22px #c9a85a55; font-size: 36px; font-weight: 700; color: #6f5310; line-height: 1.15; }
+    /* files */
+    .file { position: absolute; width: 540px; height: 100px; display: flex; align-items: center; gap: 22px; padding: 0 24px; background: #fff; border-radius: 22px; box-shadow: 8px 12px 26px #b3c2d270; }
+    .tile { flex: none; width: 66px; height: 66px; border-radius: 18px; display: grid; place-items: center; font-size: 22px; font-weight: 800; }
+    .pdf { background: #fff0ee; color: #e0605b; }
+    .xls { background: #e6f9f0; color: #10a874; }
+    .doc { background: #e6f2fe; color: #3f8ad6; }
+    .file b { font-size: 30px; font-weight: 600; color: #33415a; white-space: nowrap; }
+    /* slam */
+    #cs { background: #26344c; }
+    .slam { position: absolute; left: 120px; top: 560px; font-size: 140px; font-weight: 800; color: #fff; letter-spacing: -4px; line-height: 1.02; }
+    #dip { position: absolute; inset: 0; background: #000; opacity: 0; }
+  </style>
+  <div id="root" data-composition-id="chaos" data-width="1080" data-height="1920">
+    <!-- 1a: messages -->
+    <div id="cm" class="clip world" data-start="0" data-duration="2.4" data-track-index="0">
+      <div id="cm-stage" class="stage">
+        <div class="t-small" style="top:300px">Son las</div>
+        <div class="t-big" style="top:388px">9:00</div>
+        <div id="cm-late" class="t-sub" style="top:652px">y ya vas tarde</div>
+        <div id="cm-panel" class="card">
+          <div id="cm-head">
+            <strong>Mensajes</strong>
+            <div id="cm-badge">
+              <span class="count" id="n0" style="opacity:1">12</span><span class="count" id="n1">19</span><span class="count" id="n2">26</span><span class="count" id="n3">31</span><span class="count" id="n4">38</span><span class="count" id="n5">44</span><span class="count" id="n6">47</span>
+            </div>
+          </div>
+          <div id="cm-body">
+            <div id="cm-stack">
+              <div class="bubble" id="b0" style="top:0px">Hola, ¿siguen abiertos?</div>
+              <div class="bubble" id="b1" style="top:88px">¿Tienen precio del paquete?</div>
+              <div class="bubble" id="b2" style="top:176px">¿Ya salió mi pedido?</div>
+              <div class="bubble" id="b3" style="top:264px">¿Me mandas la cotización?</div>
+              <div class="bubble" id="b4" style="top:352px">¿Hacen factura?</div>
+              <div class="bubble" id="b5" style="top:440px">¿Tienen 20 cajas medianas?</div>
+              <div class="bubble" id="b6" style="top:528px">Hola???</div>
+              <div class="bubble" id="b7" style="top:616px">¿Abren el domingo?</div>
+              <div class="bubble" id="b8" style="top:704px">¿Me confirmas hoy?</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 1b: inventory -->
+    <div id="ci" class="clip world" data-start="2.4" data-duration="2.2" data-track-index="0">
+      <div id="ci-stage" class="stage">
+        <div class="title">¿Cuánto queda<br />en bodega?</div>
+        <div id="ci-sheet" class="card">
+          <div class="row head"><span>Producto</span><span>Stock</span></div>
+          <div class="row" style="top:80px"><span class="name">Cajas medianas</span><div class="val"><span class="old" id="o0">140</span><div class="strike" id="s0"></div><span class="bad" id="q0">¿98?</span></div></div>
+          <div class="row" style="top:190px"><span class="name">Rollos de etiqueta</span><div class="val"><span class="old" id="o1">32</span><div class="strike" id="s1"></div><span class="bad" id="q1">¿?</span></div></div>
+          <div class="row" style="top:300px"><span class="name">Tóner negro</span><div class="val"><span class="old" id="o2">18</span><div class="strike" id="s2"></div><span class="bad" id="q2">¿?</span></div></div>
+          <div class="row" style="top:410px"><span class="name">Bolsas kraft</span><div class="val"><span class="old" id="o3">250</span><div class="strike" id="s3"></div><span class="bad" id="q3">¿?</span></div></div>
+        </div>
+        <div id="ci-note" data-layout-allow-occlusion data-layout-allow-overlap>Contar bodega OTRA vez</div>
+      </div>
+    </div>
+
+    <!-- 1c: files -->
+    <div id="cf" class="clip world" data-start="4.6" data-duration="1.6" data-track-index="0">
+      <div id="cf-stage" class="stage" data-layout-allow-overlap>
+        <div class="title">¿Dónde quedó<br />ese archivo?</div>
+        <div class="file" id="f0" style="left:150px;top:640px"><span class="tile pdf">PDF</span><b>cotizacion_FINAL.pdf</b></div>
+        <div class="file" id="f1" style="left:200px;top:740px"><span class="tile pdf">PDF</span><b>cotizacion_FINAL_v2.pdf</b></div>
+        <div class="file" id="f2" style="left:160px;top:845px"><span class="tile xls">XLS</span><b>inventario_real(3).xlsx</b></div>
+        <div class="file" id="f3" style="left:210px;top:945px"><span class="tile pdf">PDF</span><b>facturas_marzo.pdf</b></div>
+        <div class="file" id="f4" style="left:150px;top:1040px"><span class="tile doc">DOC</span><b>NO_BORRAR.docx</b></div>
+        <div class="file" id="f5" data-layout-allow-occlusion style="left:190px;top:1125px"><span class="tile pdf">PDF</span><b>cotizacion_v2_ok.pdf</b></div>
+      </div>
+      <div id="dip"></div>
+    </div>
+
+    <!-- 1d: slam -->
+    <div id="cs" class="clip world" data-start="6.2" data-duration="1.4" data-track-index="0">
+      <div id="slam-a" class="slam">Todo<br />a mano.</div>
+      <div id="slam-b" class="slam">Todos<br />los días.</div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    // 1a — hook: frame 0 already shows the time and three messages
+    tl.fromTo("#cm-late", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.18, ease: "power4.out" }, 0.55);
+    const times = [0.35, 0.62, 0.86, 1.08, 1.28, 1.46];
+    gsap.set("#cm-stack", { y: 132 });
+    for (let i = 3; i <= 8; i++) {
+      tl.set("#b" + i, { opacity: 0 }, 0);
+    }
+    times.forEach((t, k) => {
+      const i = k + 3;
+      // later tweens on the same target must not render their start state at build time
+      tl.fromTo("#cm-stack", { y: 132 - (i - 3) * 88 }, { y: 132 - (i - 2) * 88, duration: 0.22, ease: "expo.out", immediateRender: k === 0 }, t);
+      tl.fromTo("#b" + i, { opacity: 0, scale: 0.86, transformOrigin: "0% 100%" }, { opacity: 1, scale: 1, duration: 0.22, ease: "expo.out" }, t);
+      tl.set("#n" + k, { opacity: 0 }, t);
+      tl.set("#n" + (k + 1), { opacity: 1 }, t);
+      tl.fromTo("#cm-badge", { scale: 1.18 }, { scale: 1, duration: 0.2, ease: "power2.out", immediateRender: false }, t);
+    });
+    // whip out left
+    tl.to("#cm-stage", { x: -620, filter: "blur(16px)", duration: 0.17, ease: "power3.in" }, 2.22);
+
+    // 1b — inventory, whip in from right
+    tl.fromTo("#ci-stage", { x: 620, filter: "blur(16px)" }, { x: 0, filter: "blur(0px)", duration: 0.28, ease: "expo.out" }, 2.4);
+    [2.85, 3.1, 3.33, 3.54].forEach((t, i) => {
+      tl.fromTo("#s" + i, { scaleX: 0 }, { scaleX: 1, duration: 0.12, ease: "power2.out" }, t);
+      tl.to("#o" + i, { color: "#e05e58", duration: 0.08 }, t);
+      tl.to(["#o" + i, "#s" + i], { opacity: 0, duration: 0.1 }, t + 0.2);
+      tl.fromTo("#q" + i, { opacity: 0, scale: 1.4 }, { opacity: 1, scale: 1, duration: 0.2, ease: "back.out(2)" }, t + 0.22);
+    });
+    tl.fromTo("#ci-note", { opacity: 0, scale: 1.35, rotation: -14 }, { opacity: 1, scale: 1, rotation: -7, duration: 0.32, ease: "back.out(1.6)" }, 3.8);
+    tl.to("#ci-stage", { y: -620, filter: "blur(16px)", duration: 0.16, ease: "power3.in" }, 4.44);
+
+    // 1c — files pile up
+    tl.fromTo("#cf-stage", { y: 620, filter: "blur(16px)" }, { y: 0, filter: "blur(0px)", duration: 0.28, ease: "expo.out" }, 4.6);
+    const rots = [-4, 5, -2, 6, -5, 3];
+    rots.forEach((r, i) => {
+      tl.fromTo("#f" + i, { opacity: 0, y: -160, rotation: r * 3 }, { opacity: 1, y: 0, rotation: r, duration: 0.34, ease: "expo.out" }, 4.78 + i * 0.12);
+    });
+    tl.to("#cf-stage", { scale: 0.95, duration: 0.3, ease: "power2.in" }, 5.9);
+    tl.to("#dip", { opacity: 0.4, duration: 0.1 }, 6.08);
+
+    // 1d — slam
+    tl.fromTo("#slam-a", { opacity: 0, filter: "blur(10px)", scale: 1.08 }, { opacity: 1, filter: "blur(0px)", scale: 1, duration: 0.16, ease: "power4.out" }, 6.2);
+    tl.set("#slam-a", { opacity: 0 }, 6.9);
+    tl.fromTo("#slam-b", { opacity: 0, filter: "blur(10px)", scale: 1.08 }, { opacity: 1, filter: "blur(0px)", scale: 1, duration: 0.16, ease: "power4.out" }, 6.9);
+
+    window.__timelines["chaos"] = tl;
+  </script>
+</template>

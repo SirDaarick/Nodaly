@@ -1,0 +1,421 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      font-family: "Outfit", "Inter", sans-serif;
+      color: #190e48;
+    }
+    #s3-bg {
+      position: absolute;
+      inset: 0;
+      background-color: #f9f8fc;
+      background-image: radial-gradient(#c7c2d8 2px, transparent 2px);
+      background-size: 28px 28px;
+    }
+    #s3-safe {
+      position: absolute;
+      top: 304px;
+      left: 132px;
+      width: 636px;
+      height: 916px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    #s3-head-slot {
+      position: relative;
+      width: 636px;
+      height: 142px;
+    }
+    .s3-title {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 636px;
+      margin: 0;
+      font-size: 54px;
+      font-weight: 800;
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      color: #190e48;
+    }
+    .s3-iris {
+      color: #584292;
+    }
+    #s3-board {
+      position: relative;
+      width: 636px;
+      height: 750px;
+      background: #ffffff;
+      border: 2px solid #dddbe8;
+      border-radius: 22px;
+      overflow: hidden;
+      box-shadow: 0 14px 34px rgba(25, 14, 72, 0.08);
+      display: flex;
+      flex-direction: column;
+    }
+    #s3-bar {
+      background: #190e48;
+      color: #ffffff;
+      padding: 16px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    #s3-bar-label {
+      font-size: 29px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+    #s3-run-btn {
+      padding: 8px 18px;
+      border-radius: 12px;
+      background: #ffffff;
+      color: #190e48;
+      font-size: 28px;
+      font-weight: 800;
+      display: block;
+    }
+    #s3-flow-viewport {
+      position: relative;
+      flex: 1;
+      background-color: #f9f8fc;
+      background-image: radial-gradient(#c7c2d8 1.8px, transparent 1.8px);
+      background-size: 24px 24px;
+    }
+    .s3-flow-deck {
+      position: absolute;
+      inset: 0;
+      padding: 24px 24px 20px 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .s3-node {
+      position: relative;
+      width: 584px;
+      background: #ffffff;
+      border: 2px solid #c9c4d7;
+      border-radius: 18px;
+      padding: 18px 20px;
+      box-shadow: 0 6px 14px rgba(25, 14, 72, 0.06);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      z-index: 3;
+    }
+    .s3-node-active {
+      border-color: #584292;
+      box-shadow: 0 0 0 4px rgba(88, 66, 146, 0.15);
+    }
+    .s3-node-left {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .s3-ic {
+      width: 56px;
+      height: 56px;
+      border-radius: 15px;
+      font-size: 31px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .ic-teal { background: #e1f8f5; color: #0f6b63; }
+    .ic-purple { background: #eeeafd; color: #4a35b8; }
+    .ic-emerald { background: #e6f9f0; color: #0b6948; }
+    .ic-blue { background: #e6f2fe; color: #185a9e; }
+    .ic-amber { background: #fff2dd; color: #8a5200; }
+    .ic-rose { background: #fff0ee; color: #a63232; }
+    .s3-txt {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .s3-nt {
+      font-size: 31px;
+      font-weight: 700;
+      color: #190e48;
+    }
+    .s3-nd {
+      font-size: 28px;
+      font-weight: 600;
+      color: #4c4660;
+    }
+    .s3-wire {
+      width: 4px;
+      height: 36px;
+      background: #8978ac;
+      border-radius: 2px;
+    }
+    .s3-footer-pill {
+      padding: 10px 20px;
+      border-radius: 20px;
+      background: #efeaf7;
+      color: #190e48;
+      font-size: 28px;
+      font-weight: 700;
+    }
+    #s3-cursor {
+      position: absolute;
+      top: 26px;
+      left: 510px;
+      width: 50px;
+      height: 50px;
+      z-index: 12;
+      display: block;
+    }
+    #s3-zoom-flood {
+      position: absolute;
+      top: 320px;
+      left: 640px;
+      width: 100px;
+      height: 60px;
+      border-radius: 30px;
+      background: #f1eef9;
+      z-index: 25;
+      opacity: 0;
+      display: block;
+    }
+  </style>
+
+  <div id="root" data-composition-id="s3" data-width="1080" data-height="1920">
+    <div id="s3-bg" data-layout-ignore></div>
+
+    <div id="s3-safe">
+      <div id="s3-head-slot">
+        <h1 id="s3-t1" class="s3-title" data-layout-allow-overlap>
+          Cruza <span class="s3-iris">PDFs y hojas Excel</span>
+        </h1>
+        <h1 id="s3-t2" class="s3-title" data-layout-allow-overlap style="opacity: 0">
+          Registra <span class="s3-iris">ventas o gastos</span>
+        </h1>
+        <h1 id="s3-t3" class="s3-title" data-layout-allow-overlap style="opacity: 0">
+          Crea <span class="s3-iris">informes y responde</span>
+        </h1>
+      </div>
+
+      <div id="s3-board">
+        <div id="s3-bar">
+          <span id="s3-bar-label">3 nodos · 0 líneas de código</span>
+          <span id="s3-run-btn">▶ Probar</span>
+        </div>
+
+        <div id="s3-flow-viewport">
+          <!-- Flow A: Documents & Files -->
+          <div id="s3-deck-a" class="s3-flow-deck" data-layout-allow-overlap>
+            <div class="s3-node s3-node-active">
+              <div class="s3-node-left">
+                <div class="s3-ic ic-teal">▤</div>
+                <div class="s3-txt">
+                  <span class="s3-nt">Base de conocimiento</span>
+                  <span class="s3-nd">Catalogo.pdf + Stock.xlsx</span>
+                </div>
+              </div>
+            </div>
+            <div class="s3-wire" data-layout-ignore></div>
+            <div class="s3-node">
+              <div class="s3-node-left">
+                <div class="s3-ic ic-purple">✦</div>
+                <div class="s3-txt">
+                  <span class="s3-nt">Agente de IA</span>
+                  <span class="s3-nd">Cruza precios y existencias</span>
+                </div>
+              </div>
+            </div>
+            <div class="s3-wire" data-layout-ignore></div>
+            <div class="s3-node s3-node-active">
+              <div class="s3-node-left">
+                <div class="s3-ic ic-emerald">⇩</div>
+                <div class="s3-txt">
+                  <span class="s3-nt">Exportar archivo</span>
+                  <span class="s3-nd">Cotizacion_Lista.pdf</span>
+                </div>
+              </div>
+            </div>
+            <div class="s3-footer-pill">Flujo 1 · Documentos</div>
+          </div>
+
+          <!-- Flow B: Structured Tables & Records -->
+          <div id="s3-deck-b" class="s3-flow-deck" data-layout-allow-overlap style="opacity: 0">
+            <div class="s3-node">
+              <div class="s3-node-left">
+                <div class="s3-ic ic-blue">✉</div>
+                <div class="s3-txt">
+                  <span class="s3-nt">Recibir mensaje</span>
+                  <span class="s3-nd">Entrada de equipo o cliente</span>
+                </div>
+              </div>
+            </div>
+            <div class="s3-wire" data-layout-ignore></div>
+            <div class="s3-node s3-node-active">
+              <div class="s3-node-left">
+                <div class="s3-ic ic-amber">▣</div>
+                <div class="s3-txt">
+                  <span class="s3-nt">Registrar información</span>
+                  <span class="s3-nd">Guarda datos en tabla</span>
+                </div>
+              </div>
+            </div>
+            <div class="s3-wire" data-layout-ignore></div>
+            <div class="s3-node s3-node-active">
+              <div class="s3-node-left">
+                <div class="s3-ic ic-blue">⌕</div>
+                <div class="s3-txt">
+                  <span class="s3-nt">Consultar registros</span>
+                  <span class="s3-nd">Insumos · Hoy · $850.00</span>
+                </div>
+              </div>
+            </div>
+            <div class="s3-footer-pill">Flujo 2 · Registros</div>
+          </div>
+
+          <!-- Flow C: Automated Reports & Replies -->
+          <div id="s3-deck-c" class="s3-flow-deck" data-layout-allow-overlap style="opacity: 0">
+            <div class="s3-node s3-node-active">
+              <div class="s3-node-left">
+                <div class="s3-ic ic-rose">▥</div>
+                <div class="s3-txt">
+                  <span class="s3-nt">Generar informe</span>
+                  <span class="s3-nd">Resume el corte semanal</span>
+                </div>
+              </div>
+            </div>
+            <div class="s3-wire" data-layout-ignore></div>
+            <div class="s3-node">
+              <div class="s3-node-left">
+                <div class="s3-ic ic-emerald">⇩</div>
+                <div class="s3-txt">
+                  <span class="s3-nt">Exportar archivo</span>
+                  <span class="s3-nd">Reporte_Operativo.xlsx</span>
+                </div>
+              </div>
+            </div>
+            <div class="s3-wire" data-layout-ignore></div>
+            <div class="s3-node s3-node-active">
+              <div class="s3-node-left">
+                <div class="s3-ic ic-teal">↗</div>
+                <div class="s3-txt">
+                  <span class="s3-nt">Responder</span>
+                  <span class="s3-nd">Entrega resumen al instante</span>
+                </div>
+              </div>
+            </div>
+            <div class="s3-footer-pill">Flujo 3 · Informes</div>
+          </div>
+        </div>
+
+        <div id="s3-cursor" data-layout-ignore style="opacity: 0">
+          <svg viewBox="0 0 54 54" width="50" height="50" fill="none">
+            <path
+              d="M12 8L42 23L27 28L21 43L12 8Z"
+              fill="#190e48"
+              stroke="#ffffff"
+              stroke-width="4"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </div>
+      </div>
+    </div>
+
+    <div id="s3-zoom-flood" data-layout-ignore></div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    // Arrival matching S2 camera pan (visible on frame 0 of s3 so seam 7.8s is never blank)
+    tl.fromTo(
+      "#s3-safe",
+      { y: 44, opacity: 0.85 },
+      { y: 0, opacity: 1, duration: 0.32, ease: "power3.out" },
+      0.0,
+    );
+
+    // Beat A -> Beat B rewire at t = 2.2s
+    tl.fromTo(
+      "#s3-t1",
+      { opacity: 1, filter: "blur(0px)" },
+      { opacity: 0, filter: "blur(6px)", duration: 0.14, ease: "power3.in" },
+      2.18,
+    );
+    tl.fromTo(
+      "#s3-deck-a",
+      { opacity: 1, scale: 1 },
+      { opacity: 0, scale: 0.96, duration: 0.16, ease: "power3.in" },
+      2.18,
+    );
+    tl.fromTo(
+      "#s3-t2",
+      { opacity: 0, filter: "blur(6px)" },
+      { opacity: 1, filter: "blur(0px)", duration: 0.18, ease: "power4.out" },
+      2.36,
+    );
+    tl.fromTo(
+      "#s3-deck-b",
+      { opacity: 0, scale: 1.03 },
+      { opacity: 1, scale: 1, duration: 0.28, ease: "expo.out" },
+      2.36,
+    );
+
+    // Beat B -> Beat C rewire at t = 4.5s (use tl.to so initial opacity:0 baseline is preserved!)
+    tl.to(
+      "#s3-t2",
+      { opacity: 0, filter: "blur(6px)", duration: 0.14, ease: "power3.in" },
+      4.48,
+    );
+    tl.to(
+      "#s3-deck-b",
+      { opacity: 0, scale: 0.96, duration: 0.16, ease: "power3.in" },
+      4.48,
+    );
+    tl.fromTo(
+      "#s3-t3",
+      { opacity: 0, filter: "blur(6px)" },
+      { opacity: 1, filter: "blur(0px)", duration: 0.18, ease: "power4.out" },
+      4.66,
+    );
+    tl.fromTo(
+      "#s3-deck-c",
+      { opacity: 0, scale: 1.03 },
+      { opacity: 1, scale: 1, duration: 0.28, ease: "expo.out" },
+      4.66,
+    );
+
+    // Cursor clicks "▶ Probar" button and zooms through into S4 Payoff
+    tl.fromTo(
+      "#s3-cursor",
+      { opacity: 0, x: 70, y: 120 },
+      { opacity: 1, x: 28, y: 8, duration: 0.32, ease: "power3.out" },
+      6.15,
+    );
+    tl.fromTo(
+      "#s3-run-btn",
+      { scale: 1 },
+      { scale: 0.91, duration: 0.09, ease: "power2.in", yoyo: true, repeat: 1 },
+      6.52,
+    );
+    tl.fromTo(
+      "#s3-zoom-flood",
+      { opacity: 0 },
+      { opacity: 1, duration: 0.1, ease: "power2.out" },
+      6.62,
+    );
+    tl.fromTo(
+      "#s3-zoom-flood",
+      { scale: 1 },
+      { scale: 48, duration: 0.36, ease: "power3.in" },
+      6.62,
+    );
+
+    window.__timelines["s3"] = tl;
+  </script>
+</template>

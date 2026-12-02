@@ -1,0 +1,198 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      font-family: "Outfit", "Inter", sans-serif;
+      color: #190e48;
+    }
+    #s6-bg {
+      position: absolute;
+      inset: 0;
+      background-color: #f9f8fc;
+      background-image: radial-gradient(#c7c2d8 2px, transparent 2px);
+      background-size: 28px 28px;
+    }
+    #s6-decor {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    #s6-safe {
+      position: absolute;
+      top: 320px;
+      left: 132px;
+      width: 636px;
+      height: 880px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 32px;
+    }
+    #s6-brand-card {
+      position: relative;
+      width: 604px;
+      background: #ffffff;
+      border: 2px solid #d5cfe8;
+      border-radius: 28px;
+      padding: 48px 36px;
+      box-shadow: 0 18px 42px rgba(25, 14, 72, 0.1);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 28px;
+    }
+    #s6-wire-row {
+      position: relative;
+      width: 380px;
+      height: 56px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    #s6-wire-line {
+      position: absolute;
+      top: 25px;
+      left: 24px;
+      width: 332px;
+      height: 6px;
+      border-radius: 3px;
+      background: #8978ac;
+      display: block;
+    }
+    .s6-mini-node {
+      position: relative;
+      width: 52px;
+      height: 52px;
+      border-radius: 15px;
+      font-size: 28px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 2;
+      border: 3px solid #ffffff;
+      box-shadow: 0 6px 14px rgba(25, 14, 72, 0.1);
+    }
+    .mn-teal { background: #e1f8f5; color: #0f6b63; }
+    .mn-purple { background: #eeeafd; color: #4a35b8; }
+    .mn-emerald { background: #e6f9f0; color: #0b6948; }
+    #s6-wordmark-wrap {
+      width: 440px;
+      height: 118px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    #s6-wordmark {
+      width: 432px;
+      height: 116px;
+      object-fit: contain;
+      display: block;
+    }
+    #s6-tagline {
+      margin: 0;
+      text-align: center;
+      font-size: 34px;
+      font-weight: 700;
+      line-height: 1.2;
+      color: #4c4660;
+    }
+    #s6-cta {
+      padding: 22px 44px;
+      border-radius: 18px;
+      background: #190e48;
+      color: #ffffff;
+      font-size: 34px;
+      font-weight: 800;
+      letter-spacing: -0.015em;
+      box-shadow: 0 12px 28px rgba(25, 14, 72, 0.22);
+      display: block;
+    }
+  </style>
+
+  <div id="root" data-composition-id="s6" data-width="1080" data-height="1920">
+    <div id="s6-bg" data-layout-ignore></div>
+
+    <svg id="s6-decor" viewBox="0 0 1080 1920" fill="none" data-layout-ignore>
+      <path d="M -40 1420 C 260 1420, 340 1620, 720 1620 C 920 1620, 980 1500, 1140 1500" stroke="#ddd7ee" stroke-width="5" />
+      <circle cx="290" cy="1510" r="14" fill="#584292" fill-opacity="0.28" />
+      <circle cx="720" cy="1620" r="14" fill="#584292" fill-opacity="0.28" />
+      <path d="M 780 -20 C 780 160, 940 180, 940 380" stroke="#ddd7ee" stroke-width="5" />
+      <circle cx="860" cy="180" r="12" fill="#584292" fill-opacity="0.24" />
+    </svg>
+
+    <div id="s6-safe">
+      <div id="s6-brand-card">
+        <div id="s6-wire-row" data-layout-ignore>
+          <div id="s6-wire-line"></div>
+          <div id="s6-mn1" class="s6-mini-node mn-teal">▤</div>
+          <div id="s6-mn2" class="s6-mini-node mn-purple">✦</div>
+          <div id="s6-mn3" class="s6-mini-node mn-emerald">⇩</div>
+        </div>
+
+        <div id="s6-wordmark-wrap">
+          <img id="s6-wordmark" src="assets/nodaly.webp" alt="Nodaly" />
+        </div>
+
+        <p id="s6-tagline">Optimiza tus procesos nodo por nodo</p>
+      </div>
+
+      <div id="s6-cta" data-var-text="ctaLabel">Prueba Nodaly hoy →</div>
+    </div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    // Brand card present immediately on seam 22.6s, settling crisp
+    tl.fromTo(
+      "#s6-brand-card",
+      { opacity: 0.9, scale: 0.95 },
+      { opacity: 1, scale: 1, duration: 0.3, ease: "expo.out" },
+      0.0,
+    );
+
+    // Performed reveal: 3 semantic node badges connect along wire, then Nodaly lockup wipes in ONCE with weight
+    tl.fromTo(
+      "#s6-wire-line",
+      { scaleX: 0 },
+      { scaleX: 1, duration: 0.34, ease: "power3.out" },
+      0.04,
+    );
+    ["#s6-mn1", "#s6-mn2", "#s6-mn3"].forEach((sel, idx) => {
+      tl.fromTo(
+        sel,
+        { scale: 0.6, opacity: 0 },
+        { scale: 1, opacity: 1, duration: 0.28, ease: "back.out(1.4)" },
+        0.06 + idx * 0.08,
+      );
+    });
+
+    tl.fromTo(
+      "#s6-wordmark-wrap",
+      { clipPath: "inset(0 100% 0 0)" },
+      { clipPath: "inset(0 0% 0 0)", duration: 0.42, ease: "expo.out" },
+      0.26,
+    );
+
+    tl.fromTo(
+      "#s6-tagline",
+      { opacity: 0, filter: "blur(6px)" },
+      { opacity: 1, filter: "blur(0px)", duration: 0.22, ease: "power3.out" },
+      0.48,
+    );
+
+    tl.fromTo(
+      "#s6-cta",
+      { opacity: 0, y: 18, scale: 0.95 },
+      { opacity: 1, y: 0, scale: 1, duration: 0.34, ease: "expo.out" },
+      0.62,
+    );
+
+    window.__timelines["s6"] = tl;
+  </script>
+</template>
