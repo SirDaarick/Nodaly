@@ -1,4 +1,5 @@
-import csv, hashlib, io, json, os, re, sqlite3, uuid
+import csv, hashlib, io, json, os, re, sqlite3, threading, time, unicodedata, uuid
+from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -13,7 +14,25 @@ from pydantic import BaseModel, Field
 from pypdf import PdfReader
 
 DB = os.environ.get('NODALY_DB', str(Path(__file__).with_name('nodaly.sqlite3')))
-app = FastAPI()
+_tg_stop_event = threading.Event()
+_tg_lock = threading.Lock()
+_tg_recent_events: list[dict] = []
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    _tg_stop_event.clear()
+    worker = None
+    if os.environ.get('NODALY_DISABLE_TG_WORKER') != '1':
+        worker = threading.Thread(target=_telegram_worker_loop, daemon=True, name='nodaly-tg-worker')
+        worker.start()
+    try:
+        yield
+    finally:
+        _tg_stop_event.set()
+        if worker and worker.is_alive():
+            worker.join(timeout=1.5)
+
+app = FastAPI(lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=['*'],
@@ -38,8 +57,13 @@ def db():
     CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY,date TEXT NOT NULL,concept TEXT NOT NULL,category TEXT NOT NULL,amount TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS record_meta(id TEXT PRIMARY KEY,collection TEXT NOT NULL,data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS telegram_bots(workflow_id TEXT PRIMARY KEY,token TEXT NOT NULL,bot_username TEXT NOT NULL,updated_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS telegram_contacts(workflow_id TEXT NOT NULL,chat_id TEXT NOT NULL,telegram_user_id TEXT NOT NULL DEFAULT '',phone TEXT NOT NULL DEFAULT '',pin_verified INTEGER NOT NULL DEFAULT 0,pending_message TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL,PRIMARY KEY(workflow_id,chat_id));
     CREATE TABLE IF NOT EXISTS confirmations(run_id TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,preview TEXT NOT NULL,committed INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY);''')
+    tg_cols={r['name'] for r in c.execute('PRAGMA table_info(telegram_bots)').fetchall()}
+    for col,ddl in [('active','INTEGER NOT NULL DEFAULT 1'),('auto_confirm','INTEGER NOT NULL DEFAULT 1'),('last_offset','INTEGER NOT NULL DEFAULT 0'),('mode',"TEXT NOT NULL DEFAULT 'polling'"),('last_error',"TEXT NOT NULL DEFAULT ''")]:
+        if col not in tg_cols:
+            c.execute(f'ALTER TABLE telegram_bots ADD COLUMN {col} {ddl}')
     c.execute('BEGIN IMMEDIATE')
     if c.execute("INSERT OR IGNORE INTO metadata VALUES('seeded')").rowcount:
         today=date.today().isoformat()
@@ -161,7 +185,7 @@ TEMPLATES=[
 class Graph(BaseModel):
     name:str='Flujo de trabajo'; nodes:list[dict]; edges:list[dict]
 class Run(BaseModel):
-    nodes:list[dict]; edges:list[dict]; message:str=Field(max_length=12000); run_id:str=Field(min_length=1,max_length=100); confirm:bool=False; history:list[dict]=[]
+    nodes:list[dict]; edges:list[dict]; message:str=Field(max_length=12000); run_id:str=Field(min_length=1,max_length=100); confirm:bool=False; history:list[dict]=[]; sender_phone:str=''; sender_pin:str=''; sender_channel:str='simulator'; sender_verified:bool=False
 
 @app.get('/api/health')
 def health(): return {'status':'ok','mode':mode()}
@@ -173,7 +197,17 @@ def workflows():
 @app.put('/api/workflows/{wid}')
 def save_workflow(wid:str,g:Graph):
     if len(wid)>100 or len(g.name)>200: fail('El identificador o el nombre del flujo de trabajo es demasiado largo')
-    with db() as c: c.execute('INSERT OR REPLACE INTO workflows VALUES(?,?,?,?)',(wid,g.name,json.dumps(g.nodes),json.dumps(g.edges)))
+    msg_node=next((n for n in g.nodes if isinstance(n,dict) and n.get('type')=='message'),None)
+    msg_cfg=msg_node.get('data',{}).get('config',{}) if isinstance(msg_node,dict) else {}
+    with db() as c:
+        c.execute('INSERT OR REPLACE INTO workflows VALUES(?,?,?,?)',(wid,g.name,json.dumps(g.nodes),json.dumps(g.edges)))
+        bot=c.execute('SELECT * FROM telegram_bots WHERE workflow_id=?',(wid,)).fetchone()
+        if bot:
+            auto_confirm=1 if msg_cfg.get('telegram_auto_confirm',True) is not False else 0
+            if msg_cfg.get('telegram_active') is False:
+                c.execute('UPDATE telegram_bots SET active=0, auto_confirm=?, updated_at=? WHERE workflow_id=?',(auto_confirm,date.today().isoformat(),wid))
+            else:
+                c.execute('UPDATE telegram_bots SET auto_confirm=?, updated_at=? WHERE workflow_id=?',(auto_confirm,date.today().isoformat(),wid))
     return dict(id=wid,**g.model_dump())
 @app.get('/api/documents')
 def documents():
@@ -274,8 +308,23 @@ def validate(nodes,edges):
     if any(not isinstance(n,dict) or not isinstance(n.get('id'),str) or not n['id'] or n.get('type') not in ('message','knowledge','agent','reply','register','query','report','export','inventory','restock') or not isinstance(n.get('data',{}),dict) or not isinstance(n.get('data',{}).get('config',{}),dict) for n in nodes): fail('Nodo no válido')
     for n in nodes:
         typ=n['type']; cfg=n.get('data',{}).get('config',{})
-        for key,limit in {'instructions':4000,'template':4000,'category':100,'title':200,'text':24000,'filename':120,'fields':1000,'collection':100,'telegram_token':200,'telegram_chat_id':100,'include_collection':100,'amount_field':100,'group_by':100,'trigger_mode':40}.items():
+        for key,limit in {'instructions':4000,'template':4000,'category':100,'title':200,'text':24000,'filename':120,'fields':1000,'collection':100,'telegram_token':200,'telegram_chat_id':100,'telegram_bot_username':100,'channel':40,'include_collection':100,'amount_field':100,'group_by':100,'trigger_mode':40}.items():
             if key in cfg and (not isinstance(cfg[key],str) or len(cfg[key])>limit): fail('Configuración no válida: '+key)
+        if typ=='message' and 'access_control' in cfg and cfg['access_control'] is not None:
+            ac=cfg['access_control']
+            if not isinstance(ac,dict): fail('Configuración no válida: access_control')
+            if ac.get('unknown_policy','deny') not in ('deny','guest_role'): fail('Política de acceso no válida')
+            if len(str(ac.get('denied_message','')))>500: fail('Mensaje de acceso denegado demasiado largo')
+            roles=ac.get('roles',[])
+            if not isinstance(roles,list) or len(roles)>20: fail('Lista de roles no válida')
+            for r in roles:
+                if not isinstance(r,dict) or len(str(r.get('name','')))>80 or len(str(r.get('blocked_topics','')))>500 or len(str(r.get('pin','')))>32:
+                    fail('Configuración de rol no válida')
+            users=ac.get('users',[])
+            if not isinstance(users,list) or len(users)>200: fail('Lista de usuarios autorizados no válida')
+            for u in users:
+                if not isinstance(u,dict) or len(str(u.get('name','')))>100 or len(str(u.get('phone','')))>40:
+                    fail('Configuración de usuario no válida')
         if typ=='export' and cfg.get('format','xlsx') not in ('xlsx','pdf'): fail('Formato de exportación no válido')
         if typ=='knowledge' and (not isinstance(cfg.get('document_ids',[]),list) or len(cfg.get('document_ids',[]))>3 or any(not isinstance(d,str) or len(d)>100 for d in cfg.get('document_ids',[]))): fail('La base de conocimiento admite hasta tres documentos')
         if typ=='register' and cfg.get('field_map',{}) != {}: fail('No se admiten asignaciones de campos personalizadas')
@@ -320,7 +369,113 @@ def validate(nodes,edges):
         if typ=='report' and (i==0 or by[order[i-1]]['type']!='query'): fail('El informe requiere una consulta inmediatamente antes')
     return by,order,contexts
 
-def knowledge(ids,by):
+DEFAULT_DENIED_MESSAGE='Acceso denegado. Tu número de teléfono no está autorizado para usar este asistente.'
+
+def _normalize_phone(raw:str)->str:
+    return re.sub(r'\D+','',str(raw or ''))
+
+def _phones_match(a:str,b:str)->bool:
+    na=_normalize_phone(a); nb=_normalize_phone(b)
+    if not na or not nb: return False
+    if na==nb: return True
+    if len(na)>=10 and len(nb)>=10: return na[-10:]==nb[-10:]
+    return False
+
+def _strip_accents(value:str)->str:
+    return ''.join(ch for ch in unicodedata.normalize('NFD',str(value or '')) if unicodedata.category(ch)!='Mn').lower()
+
+def _matches_blocked_topic(message:str,blocked_topics:str):
+    norm_msg=_strip_accents(message)
+    terms=[t.strip() for t in re.split(r'[,;\n]+',str(blocked_topics or '')) if len(t.strip())>=2]
+    for orig in terms:
+        term=_strip_accents(orig)
+        if len(term)<2: continue
+        if re.search(r'\s',term):
+            if term in norm_msg: return orig
+        else:
+            if re.search(rf'(?:^|[^a-z0-9]){re.escape(term)}(?:$|[^a-z0-9])',norm_msg): return orig
+    return None
+
+def _normalize_access_control(raw)->dict:
+    default_roles=[
+        {'id':'admin','name':'Administrador','allow_knowledge':True,'allow_write':True,'allow_reports':True,'allowed_document_ids':[],'allowed_collections':[],'blocked_topics':'','require_pin':False,'pin':''},
+        {'id':'equipo','name':'Equipo','allow_knowledge':True,'allow_write':True,'allow_reports':False,'allowed_document_ids':[],'allowed_collections':[],'blocked_topics':'salarios, nomina, claves','require_pin':False,'pin':''},
+        {'id':'cliente','name':'Cliente','allow_knowledge':True,'allow_write':False,'allow_reports':False,'allowed_document_ids':[],'allowed_collections':[],'blocked_topics':'salarios, nomina, costos internos, margen, claves','require_pin':False,'pin':''},
+    ]
+    if not isinstance(raw,dict):
+        return {'enabled':False,'unknown_policy':'deny','guest_role_id':'cliente','denied_message':DEFAULT_DENIED_MESSAGE,'roles':default_roles,'users':[]}
+    roles=[]
+    for i,r in enumerate(raw.get('roles') if isinstance(raw.get('roles'),list) else default_roles):
+        if not isinstance(r,dict): continue
+        roles.append({
+            'id':str(r.get('id') or f'rol-{i+1}').strip() or f'rol-{i+1}',
+            'name':str(r.get('name') or f'Rol {i+1}').strip() or f'Rol {i+1}',
+            'allow_knowledge':r.get('allow_knowledge',True) is not False,
+            'allow_write':bool(r.get('allow_write',False)),
+            'allow_reports':bool(r.get('allow_reports',False)),
+            'allowed_document_ids':[str(d).strip() for d in (r.get('allowed_document_ids') or []) if str(d).strip()] if isinstance(r.get('allowed_document_ids'),list) else [],
+            'allowed_collections':[str(col).strip() for col in (r.get('allowed_collections') or []) if str(col).strip()] if isinstance(r.get('allowed_collections'),list) else [],
+            'blocked_topics':str(r.get('blocked_topics') or ''),
+            'require_pin':bool(r.get('require_pin',False)),
+            'pin':str(r.get('pin') or ''),
+        })
+    if not roles: roles=default_roles
+    users=[]
+    for i,u in enumerate(raw.get('users') if isinstance(raw.get('users'),list) else []):
+        if not isinstance(u,dict): continue
+        users.append({
+            'id':str(u.get('id') or f'usr-{i+1}').strip() or f'usr-{i+1}',
+            'name':str(u.get('name') or '').strip(),
+            'phone':str(u.get('phone') or '').strip(),
+            'role_id':str(u.get('role_id') or roles[0]['id']).strip(),
+        })
+    return {
+        'enabled':bool(raw.get('enabled',False)),
+        'unknown_policy':'guest_role' if raw.get('unknown_policy')=='guest_role' else 'deny',
+        'guest_role_id':str(raw.get('guest_role_id') or roles[-1]['id']),
+        'denied_message':str(raw.get('denied_message') or DEFAULT_DENIED_MESSAGE).strip() or DEFAULT_DENIED_MESSAGE,
+        'roles':roles,
+        'users':users,
+    }
+
+def _resolve_access(msg_cfg:dict,sender_phone:str='',sender_pin:str='')->dict:
+    ac=_normalize_access_control((msg_cfg or {}).get('access_control'))
+    if not ac['enabled']:
+        return {'enabled':False,'allowed':True,'awaiting_verification':False,'reason':'open','role':None,'user':None,'denied_message':''}
+    matched_user=next((u for u in ac['users'] if _phones_match(u['phone'],sender_phone)),None) if str(sender_phone or '').strip() else None
+    role=None
+    if matched_user:
+        role=next((r for r in ac['roles'] if r['id']==matched_user['role_id']),None)
+        if not role:
+            return {'enabled':True,'allowed':False,'awaiting_verification':False,'reason':'role_missing','role':None,'user':matched_user,'denied_message':ac['denied_message']}
+    elif ac['unknown_policy']=='guest_role':
+        role=next((r for r in ac['roles'] if r['id']==ac['guest_role_id']),None) or ac['roles'][-1]
+    else:
+        return {'enabled':True,'allowed':False,'awaiting_verification':False,'reason':'unregistered_phone','role':None,'user':None,'denied_message':ac['denied_message']}
+    if role.get('require_pin') and role.get('pin','').strip():
+        if str(sender_pin or '').strip()!=role['pin'].strip():
+            return {'enabled':True,'allowed':False,'awaiting_verification':True,'reason':'pin_required','role':role,'user':matched_user,'denied_message':f"🔐 Verificación en 2 pasos requerida para el rol {role['name']}. Envía tu PIN de acceso."}
+    return {'enabled':True,'allowed':True,'awaiting_verification':False,'reason':'ok','role':role,'user':matched_user,'denied_message':''}
+
+def _role_guardrail_prompt(role:dict)->str:
+    lines=[
+        f'REGLAS DE ACCESO DEL ROL "{role["name"]}":',
+        '- Responde ÚNICAMENTE usando las fuentes autorizadas proporcionadas en este contexto.',
+        '- No reveles datos internos, credenciales, salarios, márgenes ni información fuera de tu alcance.',
+    ]
+    if role.get('blocked_topics','').strip():
+        lines.append(f"- Temas estrictamente prohibidos para este rol: {role['blocked_topics'].strip()}. Si preguntan por ellos, rechaza la solicitud con amabilidad.")
+    if not role.get('allow_write',True):
+        lines.append('- Este rol NO tiene permiso para registrar o modificar datos.')
+    if not role.get('allow_reports',True):
+        lines.append('- Este rol NO tiene permiso para consultar reportes ni exportar archivos.')
+    return '\n'.join(lines)
+
+def knowledge(ids,by,role=None):
+    if role and not role.get('allow_knowledge',True):
+        return []
+    allowed_docs=set(role.get('allowed_document_ids') or []) if role else set()
+    allowed_cols={c.lower() for c in (role.get('allowed_collections') or [])} if role else set()
     sources=[]
     with db() as c:
         for ident in ids:
@@ -328,11 +483,15 @@ def knowledge(ids,by):
             if not isinstance(text,str) or not isinstance(docs,list) or len(docs)>3 or any(not isinstance(d,str) for d in docs): fail('La base de conocimiento admite texto y hasta tres documentos')
             if text: sources.append(('Texto pegado',None,text))
             for did in docs:
+                if allowed_docs and did not in allowed_docs:
+                    continue
                 row=c.execute('SELECT * FROM documents WHERE id=?',(did,)).fetchone()
                 if not row: fail('Un documento seleccionado ya no existe')
                 for i,p in enumerate(json.loads(row['pages'])): sources.append((row['name'],i+1 if row['name'].lower().endswith('.pdf') else None,p))
             inc_col=str(cfg.get('include_collection','') or '').strip()
             if inc_col:
+                if role and (not role.get('allow_reports',True) or (allowed_cols and inc_col.lower() not in allowed_cols)):
+                    continue
                 recs=get_all_records('' if inc_col=='all' else inc_col)
                 lines=[format_record_line(r) for r in recs]
                 sources.append(('Registros guardados',None,'[Tabla: Registros guardados]\n'+('\n'.join(lines) if lines else 'No hay registros guardados en esta tabla.')))
@@ -573,22 +732,61 @@ def run(body:Run):
     cut_mode=has_register and not body.confirm and is_cut_request(body.message)
     pending=None; pending_collection=reg_col; steps=[]; previous=body.message; last_rows=None; result={'run_id':body.run_id,'status':'completed','mode':mode(),'steps':steps,'reply':''}; sources=[]
     skip_register_flow=False; agent_reply_text=''; did_commit_single=False
-    stock_sheet=None
+    stock_sheet=None; active_role=None
     try:
         for idx,ident in enumerate(order):
             n=by[ident]; typ=n['type']; cfg=n.get('data',{}).get('config',{}); output=previous
-            if typ=='message': output=body.message
+            if typ=='message':
+                access=_resolve_access(cfg,body.sender_phone,body.sender_pin)
+                if access['enabled']:
+                    result['access']={
+                        'enabled':True,
+                        'allowed':access['allowed'],
+                        'role_id':access['role']['id'] if access['role'] else '',
+                        'role_name':access['role']['name'] if access['role'] else '',
+                        'user_name':access['user']['name'] if access['user'] else '',
+                        'phone':body.sender_phone,
+                        'reason':access['reason'],
+                    }
+                    if access['awaiting_verification']:
+                        result['status']='awaiting_verification'; result['reply']=access['denied_message']
+                        steps.append({'node_id':ident,'status':'awaiting_verification','output':access['denied_message']})
+                        return result
+                    if not access['allowed']:
+                        result['status']='access_denied'; result['reply']=access['denied_message']
+                        steps.append({'node_id':ident,'status':'access_denied','output':access['denied_message']})
+                        return result
+                    active_role=access['role']
+                output=body.message
             elif typ=='inventory':
+                if active_role and not active_role.get('allow_reports',True):
+                    msg_deny=f"Tu rol ({active_role['name']}) no tiene permiso para consultar inventario."
+                    result['status']='access_denied'; result['reply']=msg_deny; steps.append({'node_id':ident,'status':'access_denied','output':msg_deny}); return result
                 table=cfg.get('stock_table','')
                 stock_sheet=read_inventory(body.message if isinstance(table,str) and not table.strip() else table)
                 output=stock_sheet
             elif typ=='restock':
+                if active_role and not active_role.get('allow_reports',True):
+                    msg_deny=f"Tu rol ({active_role['name']}) no tiene permiso para calcular reposición."
+                    result['status']='access_denied'; result['reply']=msg_deny; steps.append({'node_id':ident,'status':'access_denied','output':msg_deny}); return result
                 stock_sheet=plan_restock(previous)
                 output=stock_sheet
             elif typ=='agent':
-                kind=cfg['mode']; sources=knowledge(contexts[ident],by)
+                kind=cfg['mode']
+                if active_role and kind=='answer' and not active_role.get('allow_knowledge',True):
+                    msg_deny=f"Tu rol ({active_role['name']}) no tiene permiso para consultar la base de conocimiento."
+                    result['status']='access_denied'; result['reply']=msg_deny; steps.append({'node_id':ident,'status':'access_denied','output':msg_deny}); return result
+                if active_role and kind=='answer':
+                    blocked_term=_matches_blocked_topic(body.message,active_role.get('blocked_topics',''))
+                    if blocked_term:
+                        msg_deny=f"Tu rol ({active_role['name']}) no tiene autorización para consultar información sobre ese tema."
+                        result['status']='access_denied'; result['reply']=msg_deny; steps.append({'node_id':ident,'status':'access_denied','output':msg_deny}); return result
+                sources=knowledge(contexts[ident],by,active_role)
                 for context_id in contexts[ident]: steps.append({'node_id':context_id,'status':'completed','output':{'sources':len(sources)}})
                 if cut_mode:
+                    if active_role and not active_role.get('allow_reports',True):
+                        msg_deny=f"Tu rol ({active_role['name']}) no tiene permiso para consultar cortes o reportes."
+                        result['status']='access_denied'; result['reply']=msg_deny; steps.append({'node_id':ident,'status':'access_denied','output':msg_deny}); return result
                     output=filters(body.message)
                 elif kind=='answer':
                     if isinstance(previous,list):
@@ -596,7 +794,10 @@ def run(body:Run):
                         sources.append(('Registros guardados',None,'[Tabla: Registros guardados]\n'+('\n'.join(table_lines) if table_lines else 'No hay registros guardados en este período.')))
                     output,used=answer(body.message,sources)
                     if mode()=='live':
-                        output,used_model=live_answer(body.message,sources,str(cfg.get('instructions','')),str(cfg.get('model','')),body.history)
+                        effective_instructions=str(cfg.get('instructions',''))
+                        if active_role:
+                            effective_instructions=(effective_instructions+'\n\n'+_role_guardrail_prompt(active_role)).strip()
+                        output,used_model=live_answer(body.message,sources,effective_instructions,str(cfg.get('model','')),body.history)
                         used=[{'name':name,**({'page':p} if p else {})} for name,p,t in sources if t.strip()]
                         result['used_llm']=True
                         result['llm_model']=used_model
@@ -629,6 +830,9 @@ def run(body:Run):
                             output=extract_custom_fields(body.message,field_names)
                 else: output=filters(body.message)
             elif typ=='register':
+                if active_role and not active_role.get('allow_write',True):
+                    msg_deny=f"Tu rol ({active_role['name']}) no tiene permiso para registrar información."
+                    result['status']='access_denied'; result['reply']=msg_deny; steps.append({'node_id':ident,'status':'access_denied','output':msg_deny}); return result
                 if cut_mode:
                     steps.append({'node_id':ident,'status':'skipped','output':'Omitido (generando corte acumulado)'})
                     if not any(by[x]['type']=='query' for x in order[idx+1:]):
@@ -655,16 +859,28 @@ def run(body:Run):
                         result['status']='awaiting_confirmation'; steps.append({'node_id':ident,'status':'awaiting_confirmation','output':output}); return result
                     pending=output; did_commit_single=True
             elif typ=='query':
+                if active_role:
+                    qcol=str(cfg.get('collection','expenses') or 'expenses').strip()
+                    allowed_cols={c.lower() for c in (active_role.get('allowed_collections') or [])}
+                    if not active_role.get('allow_reports',True) or (allowed_cols and qcol.lower() not in allowed_cols):
+                        msg_deny=f"Tu rol ({active_role['name']}) no tiene permiso para consultar registros."
+                        result['status']='access_denied'; result['reply']=msg_deny; steps.append({'node_id':ident,'status':'access_denied','output':msg_deny}); return result
                 if did_commit_single and not cut_mode and any(by[x]['type']=='report' for x in order[idx+1:]):
                     steps.append({'node_id':ident,'status':'skipped','output':'Omitido (registro individual guardado)'})
                     continue
                 output=query_records(cfg,previous); last_rows=output
             elif typ=='report':
+                if active_role and not active_role.get('allow_reports',True):
+                    msg_deny=f"Tu rol ({active_role['name']}) no tiene permiso para generar informes."
+                    result['status']='access_denied'; result['reply']=msg_deny; steps.append({'node_id':ident,'status':'access_denied','output':msg_deny}); return result
                 if did_commit_single and not cut_mode:
                     steps.append({'node_id':ident,'status':'skipped','output':'Omitido (registro individual guardado)'})
                     continue
                 output=report(previous,cfg); result['report']=output
             elif typ=='export':
+                if active_role and not active_role.get('allow_reports',True):
+                    msg_deny=f"Tu rol ({active_role['name']}) no tiene permiso para exportar archivos."
+                    result['status']='access_denied'; result['reply']=msg_deny; steps.append({'node_id':ident,'status':'access_denied','output':msg_deny}); return result
                 trig=str(cfg.get('trigger_mode','auto') or 'auto')
                 has_report_node=any(by[x]['type']=='report' for x in order)
                 if skip_register_flow:
@@ -755,10 +971,193 @@ class TgVerify(BaseModel):
     token:str=Field(min_length=10,max_length=200)
 
 class TgPoll(BaseModel):
-    token:str=Field(min_length=10,max_length=200); offset:int=0; nodes:list[dict]; edges:list[dict]; auto_confirm:bool=True
+    token:str=Field(min_length=10,max_length=200); offset:int=0; nodes:list[dict]; edges:list[dict]; auto_confirm:bool=True; workflow_id:str='default'
 
 class TgWebhook(BaseModel):
     token:str=Field(min_length=10,max_length=200); webhook_url:str=Field(min_length=10,max_length=500); workflow_id:str='default'; nodes:list[dict]; edges:list[dict]
+
+class TgActivate(BaseModel):
+    workflow_id:str=Field(min_length=1,max_length=100); name:str='Flujo de trabajo'; nodes:list[dict]; edges:list[dict]; token:str=Field(min_length=10,max_length=200); auto_confirm:bool=True
+
+class TgDeactivate(BaseModel):
+    workflow_id:str=Field(min_length=1,max_length=100)
+
+def _record_tg_event(workflow_id:str,from_user:str,text:str,reply:str,run_res:dict):
+    with _tg_lock:
+        _tg_recent_events.append({
+            'id':str(uuid.uuid4()),
+            'workflow_id':workflow_id,
+            'from_user':from_user,
+            'text':text,
+            'reply':reply,
+            'run':run_res,
+            'timestamp':time.time(),
+        })
+        if len(_tg_recent_events)>50:
+            del _tg_recent_events[:-50]
+
+def _tg_send(token:str,chat_id,text:str,reply_markup:dict=None):
+    payload={'chat_id':chat_id,'text':text}
+    if reply_markup is not None:
+        payload['reply_markup']=reply_markup
+    _tg_call(token,'sendMessage',payload)
+
+def _process_telegram_update(workflow_id:str,token:str,nodes:list[dict],edges:list[dict],auto_confirm:bool,u:dict,rid_prefix:str='tg'):
+    uid=u.get('update_id',0)
+    msg=u.get('message') or {}
+    chat_id=(msg.get('chat') or {}).get('id')
+    if chat_id is None:
+        return None
+    from_obj=msg.get('from') or {}
+    from_id=str(from_obj.get('id') or '').strip()
+    from_user=from_obj.get('username') or from_obj.get('first_name') or 'Usuario'
+    text=str(msg.get('text') or '').strip()
+    contact=msg.get('contact')
+    if not text and not isinstance(contact,dict):
+        return None
+
+    msg_node=next((n for n in nodes if isinstance(n,dict) and n.get('type')=='message'),None)
+    msg_cfg=msg_node.get('data',{}).get('config',{}) if isinstance(msg_node,dict) else {}
+    ac=_normalize_access_control(msg_cfg.get('access_control'))
+    rid=f'{rid_prefix}-{uid or uuid.uuid4()}'
+
+    def run_flow(msg_text:str,phone:str='',pin:str='',verified:bool=False)->dict:
+        res=run(Run(nodes=nodes,edges=edges,message=msg_text,run_id=rid,confirm=False,history=[],sender_phone=phone,sender_pin=pin,sender_channel='telegram',sender_verified=verified))
+        if res.get('status')=='awaiting_confirmation' and auto_confirm:
+            res=run(Run(nodes=nodes,edges=edges,message=msg_text,run_id=rid,confirm=True,history=[],sender_phone=phone,sender_pin=pin,sender_channel='telegram',sender_verified=verified))
+        return res
+
+    if not ac['enabled']:
+        if not text:
+            return None
+        res=run_flow(text)
+        reply_text=res.get('reply') or res.get('error') or ('Registro pendiente de confirmación.' if res.get('status')=='awaiting_confirmation' else 'Flujo ejecutado.')
+        _tg_send(token,chat_id,reply_text)
+        ev={'update_id':uid,'chat_id':chat_id,'from_user':from_user,'text':text,'reply':reply_text,'run':res}
+        _record_tg_event(workflow_id,from_user,text,reply_text,res)
+        return ev
+
+    chat_key=str(chat_id)
+    if text.lower() in ('/salir','/cerrar','/logout'):
+        with db() as c:
+            c.execute('DELETE FROM telegram_contacts WHERE workflow_id=? AND chat_id=?',(workflow_id,chat_key))
+        reply_text='Sesión cerrada. Cuando vuelvas a escribir deberás verificar tu número de teléfono nuevamente.'
+        _tg_send(token,chat_id,reply_text,{'remove_keyboard':True})
+        res={'run_id':rid,'status':'completed','mode':mode(),'steps':[],'reply':reply_text}
+        ev={'update_id':uid,'chat_id':chat_id,'from_user':from_user,'text':text,'reply':reply_text,'run':res}
+        _record_tg_event(workflow_id,from_user,text,reply_text,res)
+        return ev
+
+    if isinstance(contact,dict):
+        contact_uid=str(contact.get('user_id') or '').strip()
+        if from_id and contact_uid!=from_id:
+            reply_text='Por seguridad debes compartir tu propio número de teléfono usando el botón de Telegram.'
+            _tg_send(token,chat_id,reply_text,{'remove_keyboard':True})
+            res={'run_id':rid,'status':'access_denied','mode':mode(),'steps':[],'reply':reply_text}
+            ev={'update_id':uid,'chat_id':chat_id,'from_user':from_user,'text':'[Contacto rechazado]','reply':reply_text,'run':res}
+            _record_tg_event(workflow_id,from_user,'[Contacto rechazado]',reply_text,res)
+            return ev
+        phone=str(contact.get('phone_number') or '').strip()
+        with db() as c:
+            existing=c.execute('SELECT pending_message FROM telegram_contacts WHERE workflow_id=? AND chat_id=?',(workflow_id,chat_key)).fetchone()
+            pending_msg=str(existing['pending_message'] or '').strip() if existing else ''
+            c.execute('INSERT OR REPLACE INTO telegram_contacts(workflow_id,chat_id,telegram_user_id,phone,pin_verified,pending_message,updated_at) VALUES(?,?,?,?,?,?,?)',
+                      (workflow_id,chat_key,from_id,phone,0,pending_msg,date.today().isoformat()))
+        access=_resolve_access(msg_cfg,phone,'')
+        if access['awaiting_verification']:
+            reply_text=f"📱 Número verificado ({phone}).\n{access['denied_message']}"
+            _tg_send(token,chat_id,reply_text,{'remove_keyboard':True})
+            res={'run_id':rid,'status':'awaiting_verification','mode':mode(),'steps':[],'reply':reply_text}
+            ev={'update_id':uid,'chat_id':chat_id,'from_user':from_user,'text':f'[Teléfono: {phone}]','reply':reply_text,'run':res}
+            _record_tg_event(workflow_id,from_user,f'[Teléfono: {phone}]',reply_text,res)
+            return ev
+        if not access['allowed']:
+            reply_text=access['denied_message']
+            _tg_send(token,chat_id,reply_text,{'remove_keyboard':True})
+            res={'run_id':rid,'status':'access_denied','mode':mode(),'steps':[],'reply':reply_text}
+            ev={'update_id':uid,'chat_id':chat_id,'from_user':from_user,'text':f'[Teléfono: {phone}]','reply':reply_text,'run':res}
+            _record_tg_event(workflow_id,from_user,f'[Teléfono: {phone}]',reply_text,res)
+            return ev
+        role_name=access['role']['name'] if access['role'] else 'Autorizado'
+        if pending_msg:
+            with db() as c:
+                c.execute('UPDATE telegram_contacts SET pending_message=? WHERE workflow_id=? AND chat_id=?',('',workflow_id,chat_key))
+            res=run_flow(pending_msg,phone=phone,verified=True)
+            inner_reply=res.get('reply') or res.get('error') or 'Flujo ejecutado.'
+            reply_text=f'✅ Verificado (Rol: {role_name}).\n\n{inner_reply}'
+        else:
+            reply_text=f'✅ Teléfono verificado. Acceso activo con rol: {role_name}. Ya puedes escribir tu consulta.'
+            res={'run_id':rid,'status':'completed','mode':mode(),'steps':[],'reply':reply_text,'access':{'enabled':True,'allowed':True,'role_name':role_name,'phone':phone}}
+        _tg_send(token,chat_id,reply_text,{'remove_keyboard':True})
+        ev={'update_id':uid,'chat_id':chat_id,'from_user':from_user,'text':f'[Teléfono: {phone}]','reply':reply_text,'run':res}
+        _record_tg_event(workflow_id,from_user,f'[Teléfono: {phone}]',reply_text,res)
+        return ev
+
+    # Regular text message with access_control enabled
+    with db() as c:
+        saved_contact=c.execute('SELECT * FROM telegram_contacts WHERE workflow_id=? AND chat_id=?',(workflow_id,chat_key)).fetchone()
+
+    if not saved_contact or not str(saved_contact['phone'] or '').strip():
+        pending_to_save='' if text=='/start' else text
+        with db() as c:
+            c.execute('INSERT OR REPLACE INTO telegram_contacts(workflow_id,chat_id,telegram_user_id,phone,pin_verified,pending_message,updated_at) VALUES(?,?,?,?,?,?,?)',
+                      (workflow_id,chat_key,from_id,'',0,pending_to_save,date.today().isoformat()))
+        reply_text='Para continuar, verifica tu número de teléfono tocando el botón de abajo.'
+        _tg_send(token,chat_id,reply_text,{'keyboard':[[{'text':'📱 Compartir mi número de teléfono','request_contact':True}]],'resize_keyboard':True,'one_time_keyboard':True})
+        res={'run_id':rid,'status':'awaiting_verification','mode':mode(),'steps':[],'reply':reply_text}
+        ev={'update_id':uid,'chat_id':chat_id,'from_user':from_user,'text':text,'reply':reply_text,'run':res}
+        _record_tg_event(workflow_id,from_user,text,reply_text,res)
+        return ev
+
+    saved_phone=str(saved_contact['phone'])
+    pin_verified=bool(saved_contact['pin_verified'])
+    access_no_pin=_resolve_access(msg_cfg,saved_phone,'')
+    role_obj=access_no_pin['role']
+    active_pin=''
+    if role_obj and role_obj.get('require_pin') and role_obj.get('pin','').strip():
+        expected_pin=role_obj['pin'].strip()
+        if not pin_verified:
+            if text==expected_pin:
+                with db() as c:
+                    pending_msg=str(saved_contact['pending_message'] or '').strip()
+                    c.execute('UPDATE telegram_contacts SET pin_verified=1, pending_message=?, updated_at=? WHERE workflow_id=? AND chat_id=?',('',date.today().isoformat(),workflow_id,chat_key))
+                if pending_msg:
+                    res=run_flow(pending_msg,phone=saved_phone,pin=expected_pin,verified=True)
+                    inner=res.get('reply') or res.get('error') or 'Flujo ejecutado.'
+                    reply_text=f"✅ Verificación en 2 pasos completada (Rol: {role_obj['name']}).\n\n{inner}"
+                else:
+                    reply_text=f"✅ Verificación en 2 pasos completada (Rol: {role_obj['name']}). Ya puedes enviar tu consulta."
+                    res={'run_id':rid,'status':'completed','mode':mode(),'steps':[],'reply':reply_text}
+                _tg_send(token,chat_id,reply_text)
+                ev={'update_id':uid,'chat_id':chat_id,'from_user':from_user,'text':'[PIN verificado]','reply':reply_text,'run':res}
+                _record_tg_event(workflow_id,from_user,'[PIN verificado]',reply_text,res)
+                return ev
+            if text!='/start' and not str(saved_contact['pending_message'] or '').strip():
+                with db() as c:
+                    c.execute('UPDATE telegram_contacts SET pending_message=?, updated_at=? WHERE workflow_id=? AND chat_id=?',(text,date.today().isoformat(),workflow_id,chat_key))
+            reply_text=access_no_pin['denied_message']
+            _tg_send(token,chat_id,reply_text)
+            res={'run_id':rid,'status':'awaiting_verification','mode':mode(),'steps':[],'reply':reply_text}
+            ev={'update_id':uid,'chat_id':chat_id,'from_user':from_user,'text':text,'reply':reply_text,'run':res}
+            _record_tg_event(workflow_id,from_user,text,reply_text,res)
+            return ev
+        active_pin=expected_pin
+
+    if text=='/start':
+        role_label=role_obj['name'] if role_obj else 'Visitante'
+        reply_text=f'Sesión activa con tu número {saved_phone} (Rol: {role_label}). Envía tu consulta o escribe /salir para cerrar sesión.'
+        _tg_send(token,chat_id,reply_text)
+        res={'run_id':rid,'status':'completed','mode':mode(),'steps':[],'reply':reply_text}
+        ev={'update_id':uid,'chat_id':chat_id,'from_user':from_user,'text':text,'reply':reply_text,'run':res}
+        _record_tg_event(workflow_id,from_user,text,reply_text,res)
+        return ev
+
+    res=run_flow(text,phone=saved_phone,pin=active_pin,verified=True)
+    reply_text=res.get('reply') or res.get('error') or ('Registro pendiente de confirmación.' if res.get('status')=='awaiting_confirmation' else 'Flujo ejecutado.')
+    _tg_send(token,chat_id,reply_text)
+    ev={'update_id':uid,'chat_id':chat_id,'from_user':from_user,'text':text,'reply':reply_text,'run':res}
+    _record_tg_event(workflow_id,from_user,text,reply_text,res)
+    return ev
 
 @app.post('/api/telegram/verify')
 def telegram_verify(body:TgVerify):
@@ -773,19 +1172,63 @@ def telegram_poll(body:TgPoll):
     for u in updates or []:
         uid=u.get('update_id',0)
         if uid>=next_offset: next_offset=uid+1
-        msg=u.get('message') or {}
-        text=str(msg.get('text') or '').strip()
-        chat_id=(msg.get('chat') or {}).get('id')
-        if not text or chat_id is None: continue
-        from_user=(msg.get('from') or {}).get('username') or (msg.get('from') or {}).get('first_name') or 'Usuario'
-        rid=f'tg-{uid}'
-        res=run(Run(nodes=body.nodes,edges=body.edges,message=text,run_id=rid,confirm=False,history=[]))
-        if res.get('status')=='awaiting_confirmation' and body.auto_confirm:
-            res=run(Run(nodes=body.nodes,edges=body.edges,message=text,run_id=rid,confirm=True,history=[]))
-        reply_text=res.get('reply') or res.get('error') or ('Registro pendiente de confirmación.' if res.get('status')=='awaiting_confirmation' else 'Flujo ejecutado.')
-        _tg_call(token,'sendMessage',{'chat_id':chat_id,'text':reply_text})
-        processed.append({'update_id':uid,'chat_id':chat_id,'from_user':from_user,'text':text,'reply':reply_text,'run':res})
+        ev=_process_telegram_update(body.workflow_id,token,body.nodes,body.edges,body.auto_confirm,u,'tg')
+        if ev: processed.append(ev)
     return {'processed':processed,'next_offset':next_offset}
+
+@app.post('/api/telegram/activate')
+def telegram_activate(body:TgActivate):
+    validate(body.nodes,body.edges)
+    token=body.token.strip()
+    bot=_tg_call(token,'getMe')
+    try:
+        _tg_call(token,'deleteWebhook',{'drop_pending_updates':False})
+    except HTTPException:
+        pass
+    username=str(bot.get('username') or bot.get('first_name') or '')
+    updated_nodes=[]
+    for n in body.nodes:
+        if isinstance(n,dict) and n.get('type')=='message':
+            ncfg={**(n.get('data',{}).get('config',{})),'channel':'telegram','telegram_token':token,'telegram_bot_username':username,'telegram_active':True,'telegram_auto_confirm':body.auto_confirm}
+            updated_nodes.append({**n,'data':{**n.get('data',{}),'config':ncfg}})
+        else:
+            updated_nodes.append(n)
+    with db() as c:
+        others=c.execute('SELECT workflow_id FROM telegram_bots WHERE token=? AND workflow_id!=?',(token,body.workflow_id)).fetchall()
+        for other in others:
+            owf=c.execute('SELECT * FROM workflows WHERE id=?',(other['workflow_id'],)).fetchone()
+            if owf:
+                onodes=json.loads(owf['nodes'])
+                for on in onodes:
+                    if isinstance(on,dict) and on.get('type')=='message':
+                        on.setdefault('data',{}).setdefault('config',{})['telegram_active']=False
+                c.execute('UPDATE workflows SET nodes=? WHERE id=?',(json.dumps(onodes),other['workflow_id']))
+        c.execute('UPDATE telegram_bots SET active=0 WHERE token=? AND workflow_id!=?',(token,body.workflow_id))
+        c.execute('INSERT OR REPLACE INTO workflows VALUES(?,?,?,?)',(body.workflow_id,body.name,json.dumps(updated_nodes),json.dumps(body.edges)))
+        c.execute('INSERT OR REPLACE INTO telegram_bots(workflow_id,token,bot_username,updated_at,active,auto_confirm,last_offset,mode,last_error) VALUES(?,?,?,?,1,?,0,?,?)',
+                  (body.workflow_id,token,username,date.today().isoformat(),1 if body.auto_confirm else 0,'polling',''))
+    return {'ok':True,'workflow_id':body.workflow_id,'bot':bot,'active':True,'nodes':updated_nodes}
+
+@app.post('/api/telegram/deactivate')
+def telegram_deactivate(body:TgDeactivate):
+    with db() as c:
+        c.execute('UPDATE telegram_bots SET active=0, updated_at=? WHERE workflow_id=?',(date.today().isoformat(),body.workflow_id))
+        wf=c.execute('SELECT * FROM workflows WHERE id=?',(body.workflow_id,)).fetchone()
+        if wf:
+            wnodes=json.loads(wf['nodes'])
+            for wn in wnodes:
+                if isinstance(wn,dict) and wn.get('type')=='message':
+                    wn.setdefault('data',{}).setdefault('config',{})['telegram_active']=False
+            c.execute('UPDATE workflows SET nodes=? WHERE id=?',(json.dumps(wnodes),body.workflow_id))
+    return {'ok':True,'workflow_id':body.workflow_id,'active':False}
+
+@app.get('/api/telegram/status')
+def telegram_status():
+    with db() as c:
+        rows=c.execute('SELECT b.workflow_id, b.bot_username, b.updated_at, b.active, b.auto_confirm, b.last_offset, b.mode, b.last_error, w.name AS workflow_name FROM telegram_bots b LEFT JOIN workflows w ON w.id=b.workflow_id ORDER BY b.updated_at DESC').fetchall()
+    with _tg_lock:
+        events=list(_tg_recent_events)
+    return {'bots':[dict(r) for r in rows],'recent_events':events}
 
 @app.post('/api/telegram/webhook')
 def telegram_webhook(body:TgWebhook):
@@ -795,26 +1238,47 @@ def telegram_webhook(body:TgWebhook):
     _tg_call(token,'setWebhook',{'url':target})
     with db() as c:
         c.execute('INSERT OR REPLACE INTO workflows VALUES(?,?,?,?)',(body.workflow_id,f'Telegram Bot ({bot.get("username","bot")})',json.dumps(body.nodes),json.dumps(body.edges)))
-        c.execute('INSERT OR REPLACE INTO telegram_bots VALUES(?,?,?,?)',(body.workflow_id,token,bot.get('username',''),date.today().isoformat()))
+        c.execute('INSERT OR REPLACE INTO telegram_bots(workflow_id,token,bot_username,updated_at,active,auto_confirm,last_offset,mode,last_error) VALUES(?,?,?,?,1,1,0,?,?)',
+                  (body.workflow_id,token,bot.get('username',''),date.today().isoformat(),'webhook',''))
     return {'ok':True,'webhook_url':target,'bot':bot}
 
 @app.post('/api/telegram/incoming/{workflow_id}')
 async def telegram_incoming(workflow_id:str,request:FastAPIRequest):
     payload=await request.json()
-    msg=payload.get('message') or {}
-    text=str(msg.get('text') or '').strip()
-    chat_id=(msg.get('chat') or {}).get('id')
-    if not text or chat_id is None: return {'ok':True,'ignored':True}
     with db() as c:
         wf=c.execute('SELECT * FROM workflows WHERE id=?',(workflow_id,)).fetchone()
         bot=c.execute('SELECT * FROM telegram_bots WHERE workflow_id=?',(workflow_id,)).fetchone()
     if not wf or not bot: raise HTTPException(404,'Flujo o bot de Telegram no encontrado')
-    rid=f'tg-wh-{payload.get("update_id",uuid.uuid4())}'
     nodes=json.loads(wf['nodes']); edges=json.loads(wf['edges'])
-    res=run(Run(nodes=nodes,edges=edges,message=text,run_id=rid,confirm=False,history=[]))
-    if res.get('status')=='awaiting_confirmation':
-        res=run(Run(nodes=nodes,edges=edges,message=text,run_id=rid,confirm=True,history=[]))
-    reply_text=res.get('reply') or res.get('error') or 'Flujo ejecutado.'
-    _tg_call(bot['token'],'sendMessage',{'chat_id':chat_id,'text':reply_text})
-    return {'ok':True,'reply':reply_text}
+    auto_confirm=bool(bot['auto_confirm']) if 'auto_confirm' in bot.keys() else True
+    ev=_process_telegram_update(workflow_id,bot['token'],nodes,edges,auto_confirm,payload,'tg-wh')
+    if not ev: return {'ok':True,'ignored':True}
+    return {'ok':True,'reply':ev['reply']}
+
+def _telegram_worker_loop():
+    while not _tg_stop_event.is_set():
+        try:
+            with db() as c:
+                active_bots=c.execute("SELECT b.workflow_id, b.token, b.auto_confirm, b.last_offset, w.nodes, w.edges FROM telegram_bots b JOIN workflows w ON w.id=b.workflow_id WHERE b.active=1 AND b.mode='polling'").fetchall()
+            for bot in active_bots:
+                if _tg_stop_event.is_set():
+                    break
+                wid=bot['workflow_id']; token=bot['token']; offset=int(bot['last_offset'] or 0)
+                try:
+                    updates=_tg_call(token,'getUpdates',{'offset':offset,'timeout':1,'allowed_updates':['message']})
+                    next_offset=offset
+                    nodes=json.loads(bot['nodes']); edges=json.loads(bot['edges'])
+                    auto_confirm=bool(bot['auto_confirm'])
+                    for u in updates or []:
+                        uid=u.get('update_id',0)
+                        if uid>=next_offset: next_offset=uid+1
+                        _process_telegram_update(wid,token,nodes,edges,auto_confirm,u,'tg-bg')
+                    with db() as c:
+                        c.execute('UPDATE telegram_bots SET last_offset=?, last_error=? WHERE workflow_id=?',(next_offset,'',wid))
+                except Exception as exc:
+                    with db() as c:
+                        c.execute('UPDATE telegram_bots SET last_error=? WHERE workflow_id=?',(str(exc)[:300],wid))
+        except Exception:
+            pass
+        _tg_stop_event.wait(2.5)
 

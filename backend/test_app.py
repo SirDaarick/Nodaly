@@ -9,7 +9,7 @@ from app import app
 
 class API(unittest.TestCase):
     def setUp(self):
-        environment=patch.dict(os.environ, {'NODALY_AI_URL':'','NODALY_AI_KEY':'','NODALY_AI_MODEL':''}); environment.start(); self.addCleanup(environment.stop)
+        environment=patch.dict(os.environ, {'NODALY_AI_URL':'','NODALY_AI_KEY':'','NODALY_AI_MODEL':'','NODALY_DISABLE_TG_WORKER':'1'}); environment.start(); self.addCleanup(environment.stop)
         application.DB = os.path.join(tempfile.mkdtemp(prefix='nodaly-test-'), 'test.sqlite'); print('SCRATCH:',os.path.dirname(application.DB))
         self.c = TestClient(app)
     def test_spanish_public_templates_and_answers(self):
@@ -283,5 +283,126 @@ class API(unittest.TestCase):
         self.assertEqual(cut['status'],'completed')
         self.assertEqual(cut['export_file']['format'],'xlsx')
         self.assertEqual(cut['report']['count'],3)
+
+    def test_rbac_phone_roles_doc_isolation_blocked_topics_and_pin(self):
+        # Upload two documents: public catalog vs confidential payroll
+        d1=self.c.post('/api/documents',files={'file':('catalogo.txt','Mesa clásica precio $1,800 MXN.'.encode('utf-8'))}).json()['id']
+        d2=self.c.post('/api/documents',files={'file':('nomina_secreta.txt','Salario gerente: $85,000 MXN.'.encode('utf-8'))}).json()['id']
+        t=self.c.get('/api/templates').json()[0]
+        next(n for n in t['nodes'] if n['type']=='knowledge')['data']['config'].update(text='',document_ids=[d1,d2])
+        next(n for n in t['nodes'] if n['type']=='message')['data']['config']['access_control']={
+            'enabled':True,
+            'unknown_policy':'deny',
+            'guest_role_id':'cliente',
+            'denied_message':'Acceso denegado por teléfono.',
+            'roles':[
+                {'id':'admin','name':'Administrador','allow_knowledge':True,'allow_write':True,'allow_reports':True,'allowed_document_ids':[],'allowed_collections':[],'blocked_topics':'','require_pin':True,'pin':'4820'},
+                {'id':'cliente','name':'Cliente','allow_knowledge':True,'allow_write':False,'allow_reports':False,'allowed_document_ids':[d1],'allowed_collections':[],'blocked_topics':'salario, nomina','require_pin':False,'pin':''},
+            ],
+            'users':[
+                {'id':'u1','name':'Sandra','phone':'+52 55 1111 2222','role_id':'admin'},
+                {'id':'u2','name':'Luis','phone':'+52 55 3333 4444','role_id':'cliente'},
+            ],
+        }
+        # 1) Unregistered phone is denied
+        r_unknown=self.c.post('/api/run',json={**t,'message':'¿Cuál es el precio de la mesa clásica?','run_id':'rbac-1','sender_phone':'+52 55 9999 0000'}).json()
+        self.assertEqual(r_unknown['status'],'access_denied')
+        self.assertEqual(r_unknown['reply'],'Acceso denegado por teléfono.')
+
+        # 2) Client phone (matching last 10 digits) can read d1 but NOT d2, and blocked topics are refused
+        r_cli_ok=self.c.post('/api/run',json={**t,'message':'¿Cuál es el precio de la mesa clásica?','run_id':'rbac-2','sender_phone':'5533334444'}).json()
+        self.assertEqual(r_cli_ok['status'],'completed')
+        self.assertIn('1,800',r_cli_ok['reply'])
+        self.assertEqual([s['name'] for s in r_cli_ok['sources']],['catalogo.txt'])
+
+        r_cli_doc2=self.c.post('/api/run',json={**t,'message':'Salario gerente','run_id':'rbac-3','sender_phone':'5533334444'}).json()
+        self.assertEqual(r_cli_doc2['status'],'access_denied')
+
+        r_cli_topic=self.c.post('/api/run',json={**t,'message':'Dime la nómina del gerente','run_id':'rbac-4','sender_phone':'5533334444'}).json()
+        self.assertEqual(r_cli_topic['status'],'access_denied')
+
+        # 3) Admin requires PIN 2FA
+        r_adm_nopin=self.c.post('/api/run',json={**t,'message':'Salario gerente','run_id':'rbac-5','sender_phone':'+52 55 1111 2222'}).json()
+        self.assertEqual(r_adm_nopin['status'],'awaiting_verification')
+
+        r_adm_pin=self.c.post('/api/run',json={**t,'message':'Salario gerente','run_id':'rbac-6','sender_phone':'+52 55 1111 2222','sender_pin':'4820'}).json()
+        self.assertEqual(r_adm_pin['status'],'completed')
+        self.assertIn('85,000',r_adm_pin['reply'])
+
+        # 4) Role without allow_write cannot register
+        cap=self.c.get('/api/templates').json()[1]
+        next(n for n in cap['nodes'] if n['type']=='message')['data']['config']['access_control']={
+            'enabled':True,'unknown_policy':'guest_role','guest_role_id':'cliente',
+            'roles':[{'id':'cliente','name':'Cliente','allow_knowledge':True,'allow_write':False,'allow_reports':False,'allowed_document_ids':[],'allowed_collections':[],'blocked_topics':'','require_pin':False,'pin':''}],
+            'users':[],
+        }
+        r_write_deny=self.c.post('/api/run',json={**cap,'message':'Hoy gasté 100 en café','run_id':'rbac-7','sender_phone':'5500001111'}).json()
+        self.assertEqual(r_write_deny['status'],'access_denied')
+
+    def test_telegram_phone_verification_anti_spoofing_and_pin(self):
+        class TgResp:
+            def __init__(self,body): self.body=body
+            def __enter__(self): return self
+            def __exit__(self,*args): pass
+            def read(self): return self.body
+        t=self.c.get('/api/templates').json()[0]
+        next(n for n in t['nodes'] if n['type']=='message')['data']['config']['access_control']={
+            'enabled':True,'unknown_policy':'deny','guest_role_id':'cliente','denied_message':'No autorizado.',
+            'roles':[{'id':'admin','name':'Admin','allow_knowledge':True,'allow_write':True,'allow_reports':True,'allowed_document_ids':[],'allowed_collections':[],'blocked_topics':'','require_pin':True,'pin':'9911'}],
+            'users':[{'id':'u1','name':'Edani','phone':'+52 55 1234 5678','role_id':'admin'}],
+        }
+        # 1) Text before phone -> asks for contact
+        u1='{"ok":true,"result":[{"update_id":201,"message":{"chat":{"id":777},"from":{"id":500,"username":"edani"},"text":"¿Qué es Nodaly?"}}]}'.encode('utf-8')
+        send_ok=b'{"ok":true,"result":{"message_id":1}}'
+        with patch.object(application,'urlopen',side_effect=[TgResp(u1),TgResp(send_ok)]):
+            p1=self.c.post('/api/telegram/poll',json={'token':'123456:ABCDEF1234567890','offset':0,'nodes':t['nodes'],'edges':t['edges'],'workflow_id':'wf-tg'}).json()
+            self.assertEqual(p1['processed'][0]['run']['status'],'awaiting_verification')
+            self.assertIn('teléfono',p1['processed'][0]['reply'])
+
+        # 2) Spoofed contact (user_id != from.id) -> rejected!
+        u2='{"ok":true,"result":[{"update_id":202,"message":{"chat":{"id":777},"from":{"id":500,"username":"edani"},"contact":{"phone_number":"+525512345678","user_id":999}}}]}'.encode('utf-8')
+        with patch.object(application,'urlopen',side_effect=[TgResp(u2),TgResp(send_ok)]):
+            p2=self.c.post('/api/telegram/poll',json={'token':'123456:ABCDEF1234567890','offset':202,'nodes':t['nodes'],'edges':t['edges'],'workflow_id':'wf-tg'}).json()
+            self.assertEqual(p2['processed'][0]['run']['status'],'access_denied')
+
+        # 3) Real contact -> verified phone, asks for 2-step PIN
+        u3='{"ok":true,"result":[{"update_id":203,"message":{"chat":{"id":777},"from":{"id":500,"username":"edani"},"contact":{"phone_number":"+525512345678","user_id":500}}}]}'.encode('utf-8')
+        with patch.object(application,'urlopen',side_effect=[TgResp(u3),TgResp(send_ok)]):
+            p3=self.c.post('/api/telegram/poll',json={'token':'123456:ABCDEF1234567890','offset':203,'nodes':t['nodes'],'edges':t['edges'],'workflow_id':'wf-tg'}).json()
+            self.assertEqual(p3['processed'][0]['run']['status'],'awaiting_verification')
+            self.assertIn('PIN',p3['processed'][0]['reply'])
+
+        # 4) Valid PIN -> unlocks and replays pending message "¿Qué es Nodaly?"
+        u4='{"ok":true,"result":[{"update_id":204,"message":{"chat":{"id":777},"from":{"id":500,"username":"edani"},"text":"9911"}}]}'.encode('utf-8')
+        with patch.object(application,'urlopen',side_effect=[TgResp(u4),TgResp(send_ok)]):
+            p4=self.c.post('/api/telegram/poll',json={'token':'123456:ABCDEF1234567890','offset':204,'nodes':t['nodes'],'edges':t['edges'],'workflow_id':'wf-tg'}).json()
+            self.assertEqual(p4['processed'][0]['run']['status'],'completed')
+            self.assertIn('Nodaly',p4['processed'][0]['reply'])
+
+    def test_telegram_activate_status_deactivate_and_token_handoff(self):
+        class TgResp:
+            def __init__(self,body): self.body=body
+            def __enter__(self): return self
+            def __exit__(self,*args): pass
+            def read(self): return self.body
+        t=self.c.get('/api/templates').json()[0]
+        me_ok=b'{"ok":true,"result":{"username":"nodaly_live_bot"}}'
+        del_ok=b'{"ok":true,"result":true}'
+        with patch.object(application,'urlopen',side_effect=[TgResp(me_ok),TgResp(del_ok),TgResp(me_ok),TgResp(del_ok)]):
+            a1=self.c.post('/api/telegram/activate',json={'workflow_id':'wf-1','name':'Flujo 1','nodes':t['nodes'],'edges':t['edges'],'token':'123456:ABCDEF1234567890','auto_confirm':True}).json()
+            self.assertTrue(a1['ok'])
+            self.assertTrue(a1['active'])
+            a2=self.c.post('/api/telegram/activate',json={'workflow_id':'wf-2','name':'Flujo 2','nodes':t['nodes'],'edges':t['edges'],'token':'123456:ABCDEF1234567890','auto_confirm':False}).json()
+            self.assertTrue(a2['ok'])
+        st=self.c.get('/api/telegram/status').json()
+        by_id={b['workflow_id']:b for b in st['bots']}
+        self.assertEqual(by_id['wf-1']['active'],0)
+        self.assertEqual(by_id['wf-2']['active'],1)
+        self.assertNotIn('token',by_id['wf-2'])
+
+        d=self.c.post('/api/telegram/deactivate',json={'workflow_id':'wf-2'}).json()
+        self.assertFalse(d['active'])
+        st2=self.c.get('/api/telegram/status').json()
+        self.assertEqual(next(b for b in st2['bots'] if b['workflow_id']=='wf-2')['active'],0)
 
 if __name__ == '__main__': unittest.main()
