@@ -1370,7 +1370,6 @@ function Settings({node, docs, records, nodes, update, upload, inspectDoc, remov
   if (node.type === 'message') {
     const token = value('telegram_token');
     const botUsername = value('telegram_bot_username');
-    const channel = (c.channel === 'telegram' || (c.channel !== 'simulator' && Boolean(token.trim()))) ? 'telegram' : 'simulator';
     const ac: AccessControlConfig = normalizeAccessControl(c.access_control);
     const updateAccess = (next: AccessControlConfig) => update('access_control', next);
     const updateRole = (roleId: string, patch: Partial<AccessRole>) => {
@@ -1439,79 +1438,80 @@ function Settings({node, docs, records, nodes, update, upload, inspectDoc, remov
 
     return <>
       <div className="channel-box">
-        <span className="section-kicker">CANAL DE RECEPCIÓN</span>
-        <div className="channel-tabs" role="group" aria-label="Canal de recepción">
+        <div className="sim-always-on">
+          <span className="live-dot"/>
+          <div>
+            <strong>Simulador web siempre activo</strong>
+            <small>Usa el chat de pruebas cuando quieras, incluso con Telegram encendido.</small>
+          </div>
+        </div>
+
+        <span className="section-kicker">CANAL EN VIVO (USO REAL)</span>
+        <div className="channel-tabs" role="group" aria-label="Canal en vivo">
           <button
             type="button"
-            className={channel === 'simulator' ? 'active' : ''}
-            onClick={() => update('channel', 'simulator')}
+            className="active"
+            onClick={() => update('channel', 'telegram')}
           >
-            <MessageCircle size={14}/> Simulador web
+            <Send size={14}/> Telegram {isTgActive ? '· Activo' : ''}
           </button>
           <button
             type="button"
-            className={channel === 'telegram' ? 'active' : ''}
-            onClick={() => update('channel', 'telegram')}
+            disabled
+            title="Próximamente"
           >
-            <Send size={14}/> Telegram
+            <MessageCircle size={14}/> WhatsApp (Pronto)
           </button>
         </div>
 
-        {channel === 'simulator' ? (
-          <div className="hint">
-            <strong>Simulador integrado</strong>
-            <p>Prueba este flujo directamente desde el chat de la izquierda. Cambia a Telegram cuando quieras conectarlo a un bot real.</p>
-          </div>
-        ) : (
-          <div className="tg-setup">
-            <label>Token del Bot (@BotFather)
-              <input
-                type="password"
-                value={token}
-                onChange={e => update('telegram_token', e.target.value)}
-                placeholder="123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11"
-              />
-              <span className="field-help">Al activar, Nodaly guarda el token con este flujo y lo mantiene activo en Telegram.</span>
-            </label>
-            <label className="check-inline">
-              <input
-                type="checkbox"
-                checked={c.telegram_auto_confirm !== false}
-                onChange={e => update('telegram_auto_confirm', e.target.checked)}
-              />
-              <span>Confirmar registros automáticamente desde Telegram</span>
-            </label>
-            <div className="tg-actions">
+        <div className="tg-setup">
+          <label>Token del Bot (@BotFather)
+            <input
+              type="password"
+              value={token}
+              onChange={e => update('telegram_token', e.target.value)}
+              placeholder="123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11"
+            />
+            <span className="field-help">Al activar, Nodaly guarda el token con este flujo y lo mantiene activo en Telegram sin desactivar el simulador.</span>
+          </label>
+          <label className="check-inline">
+            <input
+              type="checkbox"
+              checked={c.telegram_auto_confirm !== false}
+              onChange={e => update('telegram_auto_confirm', e.target.checked)}
+            />
+            <span>Confirmar registros automáticamente desde Telegram</span>
+          </label>
+          <div className="tg-actions">
+            <button
+              type="button"
+              className="button primary"
+              disabled={busy || !token.trim()}
+              onClick={() => activateTelegramFlow(token)}
+            >
+              {isTgActive ? 'Actualizar en Telegram' : 'Guardar y activar en Telegram'}
+            </button>
+            {isTgActive && (
               <button
                 type="button"
-                className="button primary"
-                disabled={busy || !token.trim()}
-                onClick={() => activateTelegramFlow(token)}
+                className="button secondary"
+                disabled={busy}
+                onClick={() => deactivateTelegramFlow()}
               >
-                {isTgActive ? 'Actualizar en Telegram' : 'Guardar y activar en Telegram'}
+                Desactivar
               </button>
-              {isTgActive && (
-                <button
-                  type="button"
-                  className="button secondary"
-                  disabled={busy}
-                  onClick={() => deactivateTelegramFlow()}
-                >
-                  Desactivar
-                </button>
-              )}
-            </div>
-            {(isTgActive || botUsername || tgStatus) && (
-              <div className={`tg-status-pill ${isTgActive ? 'is-live' : ''}`}>
-                <span className="live-dot"/>
-                <div>
-                  <strong>{tgStatus || (isTgActive ? `Activo en @${botUsername || 'bot'}` : `Vinculado: @${botUsername}`)}</strong>
-                  <small>{isTgActive ? (isShowcase ? 'Escuchando en vivo desde este navegador mientras la pestaña esté abierta.' : 'Activo en segundo plano en tu servidor local aunque cambies de flujo o cierres la pestaña.') : 'Pulsa Guardar y activar para encender este flujo en Telegram.'}</small>
-                </div>
-              </div>
             )}
           </div>
-        )}
+          {(isTgActive || botUsername || tgStatus) && (
+            <div className={`tg-status-pill ${isTgActive ? 'is-live' : ''}`}>
+              <span className="live-dot"/>
+              <div>
+                <strong>{tgStatus || (isTgActive ? `Activo en @${botUsername || 'bot'}` : `Vinculado: @${botUsername}`)}</strong>
+                <small>{isTgActive ? (isShowcase ? 'Escuchando en vivo desde este navegador mientras la pestaña esté abierta.' : 'Activo en segundo plano en tu servidor local aunque cambies de flujo o cierres la pestaña.') : 'Pulsa Guardar y activar para encender este flujo en Telegram.'}</small>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="access-section">

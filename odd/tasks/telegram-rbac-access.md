@@ -22,3 +22,4 @@ Risk: items 1, 2, 3, 4 (SQLite schema migration, security/access-control & anti-
 
 ## Log
 - **L1**: "es que queremos una forma de evitar que las personas accedan al contenido que no deben, entonces quizas nos gustaria que haya como una gestion de roles en el de mensaje o algo asi, que verifique con el numero de telefono de telegram o algo asi, y que los flujos esten realmente activos en telegram y una forma facil de configurarlo desde el nodo de mensajes, donde puedas escoger como un lugar donde hacerlo, y puedas ingresar el token ahi y se guarde"
+- **L2**: "no quiero que tengas que elegir entre uno u otro, ya que si quiero que por ejemplo, el simulador web sea para probarlo pero el telegram este activo para realmente usarlo"
