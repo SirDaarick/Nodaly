@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ReactFlow, ReactFlowProvider, useReactFlow, useNodesInitialized, Position, Background, Controls, addEdge, applyNodeChanges, applyEdgeChanges, type Node, type Edge, type NodeChange, type EdgeChange, type Connection } from '@xyflow/react';
-import { Bell, BookOpen, Check, ChevronDown, CircleHelp, Database, Download, Eye, FileText, Lock, MessageCircle, Phone, Play, Presentation, Plus, Save, Send, Shield, Sparkles, Trash2, Upload, X, Zap } from 'lucide-react';
+import { Bell, BookOpen, Check, ChevronDown, CircleHelp, Database, Download, Eye, EyeOff, FileText, Lock, MessageCircle, Phone, Play, Presentation, Plus, Save, Send, Shield, SlidersHorizontal, Sparkles, Trash2, Upload, X, Zap } from 'lucide-react';
 import '@xyflow/react/dist/style.css';
 import './style.css';
 import {
@@ -174,6 +174,9 @@ function App() {
     } catch { return []; }
   });
   const [previewDoc, setPreviewDoc] = useState<StoredDocument | null>(null);
+  type ConfigModalKind = null | 'telegram' | 'access' | 'knowledge' | 'agent_instructions' | 'inventory_table';
+  const [configModal, setConfigModal] = useState<ConfigModalKind>(null);
+  const [showTgToken, setShowTgToken] = useState(false);
   const [backendUrl, setBackendUrl] = useState<string>(() => getInitialBackendUrl());
   const [backendInput, setBackendInput] = useState<string>(() => getInitialBackendUrl());
   const [recordsFilter, setRecordsFilter] = useState<string>('all');
@@ -186,6 +189,7 @@ function App() {
   const [simPinInput, setSimPinInput] = useState<string>('');
   const seenTgEventsRef = useRef<Set<string>>(new Set());
   const presentationDialog = useRef<HTMLDialogElement>(null);
+  const configDialog = useRef<HTMLDialogElement>(null);
   const docDialog = useRef<HTMLDialogElement>(null);
   const ngrokDialog = useRef<HTMLDialogElement>(null);
   const [presentationOpen, setPresentationOpen] = useState(false);
@@ -227,6 +231,19 @@ function App() {
       chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
     }
   }, [chatHistory, tab]);
+  useEffect(() => {
+    setConfigModal(null);
+    setShowTgToken(false);
+  }, [selected]);
+  useEffect(() => {
+    const dlg = configDialog.current;
+    if (!dlg) return;
+    if (configModal && current) {
+      if (!dlg.open) dlg.showModal();
+    } else if (dlg.open) {
+      dlg.close();
+    }
+  }, [configModal, current]);
 
   function load(flow: Flow, saved: boolean) {
     setFitVersion(v => v + 1);
@@ -941,6 +958,34 @@ function App() {
       </div>
     </dialog>
 
+    <dialog
+      ref={configDialog}
+      className={`doc-dialog config-dialog ${configModal === 'access' || configModal === 'knowledge' || configModal === 'inventory_table' ? 'wide' : 'medium'}`}
+      aria-labelledby="config-modal-title"
+      onClose={() => setConfigModal(null)}
+    >
+      {current && configModal && (
+        <NodeConfigModal
+          kind={configModal}
+          node={current}
+          docs={docs}
+          busy={busy}
+          isTgActive={Boolean(tgBots.some(b => b.workflow_id === flowId && b.active === 1) || current.data.config?.telegram_active)}
+          tgStatus={tgStatus}
+          isShowcase={Boolean(!backendUrl && demo)}
+          showTgToken={showTgToken}
+          setShowTgToken={setShowTgToken}
+          update={updateConfig}
+          upload={upload}
+          inspectDoc={inspectDoc}
+          removeDoc={removeDoc}
+          activateTelegramFlow={activateTelegramFlow}
+          deactivateTelegramFlow={deactivateTelegramFlow}
+          onClose={() => setConfigModal(null)}
+        />
+      )}
+    </dialog>
+
     <dialog ref={docDialog} className="doc-dialog" aria-labelledby="doc-preview-title" onClose={() => setPreviewDoc(null)}>
       {previewDoc && (
         <div className="doc-dialog-body">
@@ -1443,15 +1488,10 @@ function App() {
               records={records}
               nodes={nodes}
               update={updateConfig}
-              upload={upload}
-              inspectDoc={inspectDoc}
-              removeDoc={removeDoc}
               busy={busy}
               isTgActive={Boolean(tgBots.some(b => b.workflow_id === flowId && b.active === 1) || current.data.config?.telegram_active)}
               tgStatus={tgStatus}
-              isShowcase={Boolean(!backendUrl && demo)}
-              activateTelegramFlow={activateTelegramFlow}
-              deactivateTelegramFlow={deactivateTelegramFlow}
+              onOpenModal={setConfigModal}
             />
             <button className="delete-button" onClick={()=>{setNodes(ns=>ns.filter(n=>n.id!==selected));setEdges(es=>es.filter(e=>e.source!==selected&&e.target!==selected));setSelected('');setRun(null);}}><Trash2 size={15}/> Eliminar nodo</button>
           </div>
@@ -1463,44 +1503,128 @@ function App() {
   </div>;
 }
 
-function Settings({node, docs, records, nodes, update, upload, inspectDoc, removeDoc, busy, isTgActive, tgStatus, isShowcase, activateTelegramFlow, deactivateTelegramFlow}: {node:FlowNode; docs:Doc[]; records:RecordItem[]; nodes:FlowNode[]; update:(k:string,v:unknown)=>void; upload:(f?:File)=>void; inspectDoc:(id:string)=>void; removeDoc:(id:string)=>void; busy:boolean; isTgActive:boolean; tgStatus:string; isShowcase:boolean; activateTelegramFlow:(t?:string)=>void; deactivateTelegramFlow:()=>void}) {
-  const c: Config = node.data.config; const value = (k:string) => String(c[k] ?? '');
-  const knownCollections = [...new Set(['expenses', ...records.map(r => r.collection || 'expenses'), ...nodes.filter(n => n.type === 'register' || n.type === 'query').map(n => String(n.data.config?.collection || 'expenses')).filter(col => col && col !== 'all')])];
+function NodeConfigModal({
+  kind,
+  node,
+  docs,
+  busy,
+  isTgActive,
+  tgStatus,
+  isShowcase,
+  showTgToken,
+  setShowTgToken,
+  update,
+  upload,
+  inspectDoc,
+  removeDoc,
+  activateTelegramFlow,
+  deactivateTelegramFlow,
+  onClose,
+}: {
+  kind: 'telegram' | 'access' | 'knowledge' | 'agent_instructions' | 'inventory_table';
+  node: FlowNode;
+  docs: Doc[];
+  busy: boolean;
+  isTgActive: boolean;
+  tgStatus: string;
+  isShowcase: boolean;
+  showTgToken: boolean;
+  setShowTgToken: React.Dispatch<React.SetStateAction<boolean>>;
+  update: (k: string, v: unknown) => void;
+  upload: (f?: File) => void;
+  inspectDoc: (id: string) => void;
+  removeDoc: (id: string) => void;
+  activateTelegramFlow: (t?: string) => void;
+  deactivateTelegramFlow: () => void;
+  onClose: () => void;
+}) {
+  const c: Config = node.data.config;
+  const value = (k: string) => String(c[k] ?? '');
 
-  if (node.type === 'inventory') return <>
-    <label>Tabla de existencias (opcional)<textarea rows={6} maxLength={12000} value={value('stock_table')} onChange={e=>update('stock_table',e.target.value)} placeholder={'Producto;Existencias;Mínimo\nCafé;2;6'}/>
-      <span className="field-help">Pega tres columnas desde Excel o usa punto y coma. Una fila por producto, con cantidades enteras no negativas. Si dejas la tabla vacía, el flujo leerá las filas del mensaje.</span>
-    </label>
-    <div className="hint"><strong>Reutilizar un conteo</strong><p>Guarda el flujo con la tabla para usar ese conteo en futuras ejecuciones. Edita la tabla cuando cambien las existencias.</p></div>
-  </>;
-  if (node.type === 'restock') return <div className="hint"><strong>Lista de compra</strong><p>Conecta Leer inventario antes de este nodo. Para cada producto por debajo del mínimo, calcula las unidades que faltan. Conecta Exportar archivo para descargar la lista.</p></div>;
-  if (node.type === 'stock_sync') return <>
-    <label>Tabla de inventario a actualizar
-      <input
-        value={value('inventory_collection') || 'inventario_acero'}
-        onChange={e => update('inventory_collection', e.target.value)}
-        placeholder="inventario_acero"
-      />
-      <span className="field-help">Conecta Registrar información antes de este nodo. Las compras (Egreso) suman existencias y las ventas (Ingreso) las descuentan al confirmar.</span>
-    </label>
-    <div className="hint"><strong>Sincronización atómica</strong><p>El inventario solo se modifica cuando confirmas el movimiento. En cortes diarios se omite automáticamente para generar el PDF.</p></div>
-  </>;
-  if (node.type === 'message') {
+  if (kind === 'telegram') {
     const token = value('telegram_token');
     const botUsername = value('telegram_bot_username');
+    return (
+      <div className="doc-dialog-body">
+        <header className="doc-dialog-head">
+          <div>
+            <span className="section-kicker">CANAL EN VIVO (USO REAL)</span>
+            <h2 id="config-modal-title">Configurar Bot de Telegram</h2>
+          </div>
+          <button className="icon-button" aria-label="Cerrar" onClick={onClose}><X size={20}/></button>
+        </header>
+        <div className="doc-dialog-content">
+          <div className="channel-tabs" role="group" aria-label="Canal en vivo">
+            <button type="button" className="active" onClick={() => update('channel', 'telegram')}>
+              <Send size={14}/> Telegram {isTgActive ? '· Activo' : ''}
+            </button>
+            <button type="button" disabled title="Próximamente">
+              <MessageCircle size={14}/> WhatsApp (Pronto)
+            </button>
+          </div>
+          <label>Token del Bot (@BotFather)
+            <div className="token-input-row">
+              <input
+                type={showTgToken ? 'text' : 'password'}
+                value={token}
+                onChange={e => update('telegram_token', e.target.value)}
+                placeholder="123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11"
+              />
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={showTgToken ? 'Ocultar token' : 'Mostrar token'}
+                onClick={() => setShowTgToken(s => !s)}
+              >
+                {showTgToken ? <EyeOff size={16}/> : <Eye size={16}/>}
+              </button>
+            </div>
+            <span className="field-help">Al activar, Nodaly guarda el token con este flujo y lo mantiene activo en Telegram sin desactivar el simulador web.</span>
+          </label>
+          <label className="check-inline">
+            <input
+              type="checkbox"
+              checked={c.telegram_auto_confirm !== false}
+              onChange={e => update('telegram_auto_confirm', e.target.checked)}
+            />
+            <span>Confirmar registros automáticamente desde Telegram</span>
+          </label>
+          {(isTgActive || botUsername || tgStatus) && (
+            <div className={`tg-status-pill ${isTgActive ? 'is-live' : ''}`}>
+              <span className="live-dot"/>
+              <div>
+                <strong>{tgStatus || (isTgActive ? `Activo en @${botUsername || 'bot'}` : `Vinculado: @${botUsername}`)}</strong>
+                <small>{isTgActive ? (isShowcase ? 'Escuchando en vivo desde este navegador mientras la pestaña esté abierta.' : 'Activo en segundo plano en tu servidor local aunque cambies de flujo o cierres la pestaña.') : 'Pulsa Guardar y activar para encender este flujo en Telegram.'}</small>
+              </div>
+            </div>
+          )}
+          <div className="modal-foot">
+            <div className="tg-actions">
+              <button type="button" className="button primary" disabled={busy || !token.trim()} onClick={() => activateTelegramFlow(token)}>
+                {isTgActive ? 'Actualizar en Telegram' : 'Guardar y activar en Telegram'}
+              </button>
+              {isTgActive && (
+                <button type="button" className="button secondary" disabled={busy} onClick={() => deactivateTelegramFlow()}>
+                  Desactivar
+                </button>
+              )}
+            </div>
+            <button type="button" className="button secondary" onClick={onClose}>Listo</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (kind === 'access') {
     const ac: AccessControlConfig = normalizeAccessControl(c.access_control);
     const updateAccess = (next: AccessControlConfig) => update('access_control', next);
     const updateRole = (roleId: string, patch: Partial<AccessRole>) => {
-      updateAccess({
-        ...ac,
-        roles: ac.roles.map(r => r.id === roleId ? { ...r, ...patch } : r),
-      });
+      updateAccess({ ...ac, roles: ac.roles.map(r => r.id === roleId ? { ...r, ...patch } : r) });
     };
     const toggleRoleDoc = (role: AccessRole, docId: string) => {
       const exists = role.allowed_document_ids.includes(docId);
-      const nextDocs = exists
-        ? role.allowed_document_ids.filter(d => d !== docId)
-        : [...role.allowed_document_ids, docId];
+      const nextDocs = exists ? role.allowed_document_ids.filter(d => d !== docId) : [...role.allowed_document_ids, docId];
       updateRole(role.id, { allowed_document_ids: nextDocs });
     };
     const addRole = () => {
@@ -1509,18 +1633,7 @@ function Settings({node, docs, records, nodes, update, upload, inspectDoc, remov
         ...ac,
         roles: [
           ...ac.roles,
-          {
-            id,
-            name: `Rol ${ac.roles.length + 1}`,
-            allow_knowledge: true,
-            allow_write: false,
-            allow_reports: false,
-            allowed_document_ids: [],
-            allowed_collections: [],
-            blocked_topics: '',
-            require_pin: false,
-            pin: '',
-          },
+          { id, name: `Rol ${ac.roles.length + 1}`, allow_knowledge: true, allow_write: false, allow_reports: false, allowed_document_ids: [], allowed_collections: [], blocked_topics: '', require_pin: false, pin: '' },
         ],
       });
     };
@@ -1538,121 +1651,35 @@ function Settings({node, docs, records, nodes, update, upload, inspectDoc, remov
     const addUser = () => {
       updateAccess({
         ...ac,
-        users: [
-          ...ac.users,
-          { id: `usr-${crypto.randomUUID().slice(0, 6)}`, name: '', phone: '', role_id: ac.roles[0]?.id || 'cliente' },
-        ],
+        users: [...ac.users, { id: `usr-${crypto.randomUUID().slice(0, 6)}`, name: '', phone: '', role_id: ac.roles[0]?.id || 'cliente' }],
       });
     };
     const updateUser = (userId: string, patch: Partial<AccessUser>) => {
-      updateAccess({
-        ...ac,
-        users: ac.users.map(u => u.id === userId ? { ...u, ...patch } : u),
-      });
+      updateAccess({ ...ac, users: ac.users.map(u => u.id === userId ? { ...u, ...patch } : u) });
     };
     const removeUser = (userId: string) => {
       updateAccess({ ...ac, users: ac.users.filter(u => u.id !== userId) });
     };
 
-    return <>
-      <div className="channel-box">
-        <div className="sim-always-on">
-          <span className="live-dot"/>
+    return (
+      <div className="doc-dialog-body">
+        <header className="doc-dialog-head">
           <div>
-            <strong>Simulador web siempre activo</strong>
-            <small>Usa el chat de pruebas cuando quieras, incluso con Telegram encendido.</small>
+            <span className="section-kicker">SEGURIDAD Y PERMISOS</span>
+            <h2 id="config-modal-title">Control de acceso, roles y teléfonos</h2>
           </div>
-        </div>
-
-        <span className="section-kicker">CANAL EN VIVO (USO REAL)</span>
-        <div className="channel-tabs" role="group" aria-label="Canal en vivo">
-          <button
-            type="button"
-            className="active"
-            onClick={() => update('channel', 'telegram')}
-          >
-            <Send size={14}/> Telegram {isTgActive ? '· Activo' : ''}
-          </button>
-          <button
-            type="button"
-            disabled
-            title="Próximamente"
-          >
-            <MessageCircle size={14}/> WhatsApp (Pronto)
-          </button>
-        </div>
-
-        <div className="tg-setup">
-          <label>Token del Bot (@BotFather)
-            <input
-              type="password"
-              value={token}
-              onChange={e => update('telegram_token', e.target.value)}
-              placeholder="123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11"
-            />
-            <span className="field-help">Al activar, Nodaly guarda el token con este flujo y lo mantiene activo en Telegram sin desactivar el simulador.</span>
-          </label>
-          <label className="check-inline">
-            <input
-              type="checkbox"
-              checked={c.telegram_auto_confirm !== false}
-              onChange={e => update('telegram_auto_confirm', e.target.checked)}
-            />
-            <span>Confirmar registros automáticamente desde Telegram</span>
-          </label>
-          <div className="tg-actions">
-            <button
-              type="button"
-              className="button primary"
-              disabled={busy || !token.trim()}
-              onClick={() => activateTelegramFlow(token)}
-            >
-              {isTgActive ? 'Actualizar en Telegram' : 'Guardar y activar en Telegram'}
-            </button>
-            {isTgActive && (
-              <button
-                type="button"
-                className="button secondary"
-                disabled={busy}
-                onClick={() => deactivateTelegramFlow()}
-              >
-                Desactivar
-              </button>
-            )}
-          </div>
-          {(isTgActive || botUsername || tgStatus) && (
-            <div className={`tg-status-pill ${isTgActive ? 'is-live' : ''}`}>
-              <span className="live-dot"/>
-              <div>
-                <strong>{tgStatus || (isTgActive ? `Activo en @${botUsername || 'bot'}` : `Vinculado: @${botUsername}`)}</strong>
-                <small>{isTgActive ? (isShowcase ? 'Escuchando en vivo desde este navegador mientras la pestaña esté abierta.' : 'Activo en segundo plano en tu servidor local aunque cambies de flujo o cierres la pestaña.') : 'Pulsa Guardar y activar para encender este flujo en Telegram.'}</small>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="access-section">
-        <div className="access-head">
-          <span className="section-kicker"><Shield size={12}/> CONTROL DE ACCESO Y ROLES</span>
-          <label className="check-inline">
-            <input
-              type="checkbox"
-              checked={ac.enabled}
-              onChange={e => {
-                if (e.target.checked && !c.access_control) {
-                  updateAccess({ ...defaultAccessControl(), enabled: true });
-                } else {
-                  updateAccess({ ...ac, enabled: e.target.checked });
-                }
-              }}
-            />
-            <span>Restringir acceso por roles y teléfono</span>
-          </label>
-        </div>
-
-        {ac.enabled && (
-          <>
+          <button className="icon-button" aria-label="Cerrar" onClick={onClose}><X size={20}/></button>
+        </header>
+        <div className="doc-dialog-content">
+          <div className="modal-top-bar">
+            <label className="check-inline">
+              <input
+                type="checkbox"
+                checked={ac.enabled}
+                onChange={e => updateAccess({ ...ac, enabled: e.target.checked })}
+              />
+              <span>Activar restricción por roles y teléfono</span>
+            </label>
             <label>Si escribe un número no registrado
               <select
                 value={ac.unknown_policy}
@@ -1662,11 +1689,10 @@ function Settings({node, docs, records, nodes, update, upload, inspectDoc, remov
                 <option value="guest_role">Asignar rol limitado</option>
               </select>
             </label>
-
             {ac.unknown_policy === 'deny' ? (
               <label>Mensaje de acceso denegado
-                <textarea
-                  rows={2}
+                <input
+                  type="text"
                   maxLength={500}
                   value={ac.denied_message}
                   onChange={e => updateAccess({ ...ac, denied_message: e.target.value })}
@@ -1674,127 +1700,333 @@ function Settings({node, docs, records, nodes, update, upload, inspectDoc, remov
               </label>
             ) : (
               <label>Rol para usuarios no registrados
-                <select
-                  value={ac.guest_role_id}
-                  onChange={e => updateAccess({ ...ac, guest_role_id: e.target.value })}
-                >
+                <select value={ac.guest_role_id} onChange={e => updateAccess({ ...ac, guest_role_id: e.target.value })}>
                   {ac.roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
                 </select>
               </label>
             )}
+          </div>
 
-            <div className="subblock-head">
-              <strong>Roles ({ac.roles.length})</strong>
-              <button type="button" className="mini-btn" onClick={addRole}><Plus size={12}/> Agregar rol</button>
-            </div>
-            <div className="roles-list">
-              {ac.roles.map(role => (
-                <div key={role.id} className="role-card">
-                  <div className="role-card-top">
-                    <input
-                      type="text"
-                      value={role.name}
-                      maxLength={80}
-                      onChange={e => updateRole(role.id, { name: e.target.value })}
-                      aria-label="Nombre del rol"
-                    />
-                    {ac.roles.length > 1 && (
-                      <button type="button" className="icon-button" title="Eliminar rol" onClick={() => removeRole(role.id)}><Trash2 size={14}/></button>
-                    )}
-                  </div>
-                  <div className="role-perms">
-                    <label className="check-inline"><input type="checkbox" checked={role.allow_knowledge} onChange={e => updateRole(role.id, { allow_knowledge: e.target.checked })}/><span>Conocimiento</span></label>
-                    <label className="check-inline"><input type="checkbox" checked={role.allow_write} onChange={e => updateRole(role.id, { allow_write: e.target.checked })}/><span>Registrar</span></label>
-                    <label className="check-inline"><input type="checkbox" checked={role.allow_reports} onChange={e => updateRole(role.id, { allow_reports: e.target.checked })}/><span>Reportes</span></label>
-                  </div>
-                  {docs.length > 0 && (
-                    <div className="doc-scope">
-                      <small>Documentos autorizados ({role.allowed_document_ids.length ? `${role.allowed_document_ids.length} seleccionados` : 'todos'}):</small>
-                      <div className="doc-chips">
-                        {docs.map(d => {
-                          const checked = role.allowed_document_ids.includes(d.id);
-                          return (
-                            <label key={d.id} className={`doc-chip ${checked ? 'is-on' : ''}`}>
-                              <input type="checkbox" checked={checked} onChange={() => toggleRoleDoc(role, d.id)}/>
-                              <span>{d.name}</span>
-                            </label>
-                          );
-                        })}
-                      </div>
+          <div className="modal-grid-2">
+            <section className="modal-col">
+              <div className="subblock-head">
+                <strong><Shield size={13}/> Roles ({ac.roles.length})</strong>
+                <button type="button" className="mini-btn" onClick={addRole}><Plus size={12}/> Agregar rol</button>
+              </div>
+              <div className="roles-list">
+                {ac.roles.map(role => (
+                  <div key={role.id} className="role-card">
+                    <div className="role-card-top">
+                      <input type="text" value={role.name} maxLength={80} onChange={e => updateRole(role.id, { name: e.target.value })} aria-label="Nombre del rol"/>
+                      {ac.roles.length > 1 && (
+                        <button type="button" className="icon-button" title="Eliminar rol" onClick={() => removeRole(role.id)}><Trash2 size={14}/></button>
+                      )}
                     </div>
-                  )}
-                  <label>Temas prohibidos (separados por coma)
-                    <input
-                      type="text"
-                      maxLength={500}
-                      value={role.blocked_topics}
-                      onChange={e => updateRole(role.id, { blocked_topics: e.target.value })}
-                      placeholder="salarios, nomina, claves"
-                    />
-                  </label>
-                  <div className="pin-row">
-                    <label className="check-inline">
-                      <input type="checkbox" checked={role.require_pin} onChange={e => updateRole(role.id, { require_pin: e.target.checked })}/>
-                      <span><Lock size={12}/> Pedir PIN (2 pasos)</span>
-                    </label>
-                    {role.require_pin && (
-                      <input
-                        type="password"
-                        className="pin-input"
-                        maxLength={32}
-                        value={role.pin}
-                        onChange={e => updateRole(role.id, { pin: e.target.value })}
-                        placeholder="PIN (ej. 4820)"
-                      />
+                    <div className="role-perms">
+                      <label className="check-inline"><input type="checkbox" checked={role.allow_knowledge} onChange={e => updateRole(role.id, { allow_knowledge: e.target.checked })}/><span>Conocimiento</span></label>
+                      <label className="check-inline"><input type="checkbox" checked={role.allow_write} onChange={e => updateRole(role.id, { allow_write: e.target.checked })}/><span>Registrar</span></label>
+                      <label className="check-inline"><input type="checkbox" checked={role.allow_reports} onChange={e => updateRole(role.id, { allow_reports: e.target.checked })}/><span>Reportes</span></label>
+                    </div>
+                    {docs.length > 0 && (
+                      <div className="doc-scope">
+                        <small>Documentos autorizados ({role.allowed_document_ids.length ? `${role.allowed_document_ids.length} seleccionados` : 'todos'}):</small>
+                        <div className="doc-chips">
+                          {docs.map(d => {
+                            const checked = role.allowed_document_ids.includes(d.id);
+                            return (
+                              <label key={d.id} className={`doc-chip ${checked ? 'is-on' : ''}`}>
+                                <input type="checkbox" checked={checked} onChange={() => toggleRoleDoc(role, d.id)}/>
+                                <span>{d.name}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
                     )}
+                    <label>Temas prohibidos (separados por coma)
+                      <input type="text" maxLength={500} value={role.blocked_topics} onChange={e => updateRole(role.id, { blocked_topics: e.target.value })} placeholder="salarios, nomina, claves"/>
+                    </label>
+                    <div className="pin-row">
+                      <label className="check-inline">
+                        <input type="checkbox" checked={role.require_pin} onChange={e => updateRole(role.id, { require_pin: e.target.checked })}/>
+                        <span><Lock size={12}/> Pedir PIN (2 pasos)</span>
+                      </label>
+                      {role.require_pin && (
+                        <input type="password" className="pin-input" maxLength={32} value={role.pin} onChange={e => updateRole(role.id, { pin: e.target.value })} placeholder="PIN (ej. 4820)"/>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            </section>
 
-            <div className="subblock-head">
-              <strong><Phone size={12}/> Usuarios autorizados ({ac.users.length})</strong>
-              <button type="button" className="mini-btn" onClick={addUser}><Plus size={12}/> Agregar usuario</button>
-            </div>
-            <div className="users-list">
-              {ac.users.length === 0 ? (
-                <p className="field-help">Agrega teléfonos autorizados (ej. +52 55 1234 5678) y asígnales un rol.</p>
-              ) : (
-                ac.users.map(u => (
-                  <div key={u.id} className="user-row">
-                    <input
-                      type="text"
-                      value={u.name}
-                      maxLength={100}
-                      onChange={e => updateUser(u.id, { name: e.target.value })}
-                      placeholder="Nombre"
-                      aria-label="Nombre de usuario"
-                    />
-                    <input
-                      type="text"
-                      value={u.phone}
-                      maxLength={40}
-                      onChange={e => updateUser(u.id, { phone: e.target.value })}
-                      placeholder="+52 55 1234 5678"
-                      aria-label="Teléfono"
-                    />
-                    <select
-                      value={u.role_id}
-                      onChange={e => updateUser(u.id, { role_id: e.target.value })}
-                      aria-label="Rol del usuario"
-                    >
-                      {ac.roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-                    </select>
-                    <button type="button" className="icon-button" title="Quitar usuario" onClick={() => removeUser(u.id)}><Trash2 size={14}/></button>
+            <section className="modal-col">
+              <div className="subblock-head">
+                <strong><Phone size={13}/> Usuarios autorizados ({ac.users.length})</strong>
+                <button type="button" className="mini-btn" onClick={addUser}><Plus size={12}/> Agregar usuario</button>
+              </div>
+              <div className="users-list">
+                {ac.users.length === 0 ? (
+                  <p className="field-help">Agrega teléfonos autorizados (ej. +52 55 1234 5678) y asígnales un rol.</p>
+                ) : (
+                  ac.users.map(u => (
+                    <div key={u.id} className="user-row">
+                      <input type="text" value={u.name} maxLength={100} onChange={e => updateUser(u.id, { name: e.target.value })} placeholder="Nombre" aria-label="Nombre de usuario"/>
+                      <input type="text" value={u.phone} maxLength={40} onChange={e => updateUser(u.id, { phone: e.target.value })} placeholder="+52 55 1234 5678" aria-label="Teléfono"/>
+                      <select value={u.role_id} onChange={e => updateUser(u.id, { role_id: e.target.value })} aria-label="Rol del usuario">
+                        {ac.roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+                      </select>
+                      <button type="button" className="icon-button" title="Quitar usuario" onClick={() => removeUser(u.id)}><Trash2 size={14}/></button>
+                    </div>
+                  ))
+                )}
+              </div>
+              <div className="hint">
+                <strong>Verificación automática en Telegram</strong>
+                <p>Al escribir por primera vez en Telegram, el bot pedirá tocar el botón nativo <em>"Compartir mi número de teléfono"</em> (anti-suplantación). Quien quiera cambiar de cuenta puede enviar <code>/salir</code>.</p>
+              </div>
+            </section>
+          </div>
+
+          <div className="modal-foot">
+            <span className="field-help">Los cambios se aplican al instante en el simulador. Pulsa Guardar en el lienzo para persistirlos.</span>
+            <button type="button" className="button primary" onClick={onClose}>Listo</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (kind === 'knowledge') {
+    const ids = (c.document_ids as string[]) || [];
+    return (
+      <div className="doc-dialog-body">
+        <header className="doc-dialog-head">
+          <div>
+            <span className="section-kicker">BASE DE CONOCIMIENTO</span>
+            <h2 id="config-modal-title">Documentos y texto de contexto</h2>
+          </div>
+          <button className="icon-button" aria-label="Cerrar" onClick={onClose}><X size={20}/></button>
+        </header>
+        <div className="doc-dialog-content">
+          <div className="modal-grid-2">
+            <section className="modal-col">
+              <div className="label-row"><strong>Documentos (PDF / Excel / CSV / MD / TXT)</strong><span>{ids.length}/3 activos</span></div>
+              <p className="field-help">Sube tu catálogo, menú o manual. Haz clic en el ojo para revisar el texto extraído.</p>
+              <label className="upload"><Upload size={17}/> Cargar PDF, Excel, MD o TXT<input type="file" accept=".pdf,.txt,.md,.markdown,.xlsx,.xls,.csv,application/pdf,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" disabled={busy} onChange={e => { upload(e.target.files?.[0]); e.target.value = ''; }}/></label>
+              <div className="documents">
+                {docs.map(d => (
+                  <div className="document" key={d.id}>
+                    <input aria-label={`Usar ${d.name}`} type="checkbox" checked={ids.includes(d.id)} disabled={!ids.includes(d.id) && ids.length >= 3} onChange={e => update('document_ids', e.target.checked ? [...ids, d.id] : ids.filter(id => id !== d.id))}/>
+                    <FileText size={16}/>
+                    <span title={d.name}>{d.name}<small>{d.text_length.toLocaleString()} caracteres</small></span>
+                    <button type="button" title="Ver contenido extraído" aria-label={`Ver ${d.name}`} onClick={() => inspectDoc(d.id)} disabled={busy}><Eye size={15}/></button>
+                    <button type="button" title="Eliminar documento" aria-label={`Eliminar ${d.name}`} onClick={() => removeDoc(d.id)} disabled={busy}><Trash2 size={15}/></button>
                   </div>
-                ))
-              )}
-            </div>
+                ))}
+                {!docs.length && <p className="field-help">Aún no se han cargado documentos.</p>}
+              </div>
+            </section>
+            <section className="modal-col">
+              <label>Texto adicional y reglas de negocio
+                <textarea rows={12} value={value('text')} onChange={e => update('text', e.target.value)} placeholder="Pega aquí políticas, horarios, reglas o notas extra para tu asistente…"/>
+              </label>
+            </section>
+          </div>
+          <div className="modal-foot">
+            <span className="field-help">Puedes conectar hasta 3 documentos por nodo de conocimiento.</span>
+            <button type="button" className="button primary" onClick={onClose}>Listo</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
-            <div className="hint">
-              <strong>Verificación automática en Telegram</strong>
-              <p>Al escribir por primera vez en Telegram, el bot pedirá tocar el botón nativo <em>"Compartir mi número de teléfono"</em> (anti-suplantación). Quien quiera cambiar de cuenta puede enviar <code>/salir</code>.</p>
-            </div>
+  if (kind === 'agent_instructions') {
+    return (
+      <div className="doc-dialog-body">
+        <header className="doc-dialog-head">
+          <div>
+            <span className="section-kicker">AGENTE DE IA</span>
+            <h2 id="config-modal-title">Instrucciones y comportamiento</h2>
+          </div>
+          <button className="icon-button" aria-label="Cerrar" onClick={onClose}><X size={20}/></button>
+        </header>
+        <div className="doc-dialog-content">
+          <label>Prompt / instrucciones del agente
+            <textarea rows={11} value={value('instructions')} onChange={e => update('instructions', e.target.value)} placeholder="Ej. Responde como asesor amable, desglosa precios, pide fecha y dirección antes de confirmar…"/>
+          </label>
+          <div className="hint">
+            <strong>Consejo</strong>
+            <p>Describe el tono de voz, los datos que debe pedir antes de confirmar un registro y qué reglas debe respetar de tus documentos.</p>
+          </div>
+          <div className="modal-foot">
+            <span className="field-help">Compatible con OpenRouter y el motor local de respaldo.</span>
+            <button type="button" className="button primary" onClick={onClose}>Listo</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // inventory_table
+  const rawTable = value('stock_table');
+  const parsedRows = rawTable
+    .split('\n')
+    .map(l => l.trim())
+    .filter(Boolean)
+    .map(l => l.split(/\t|;/).map(s => s.trim()))
+    .filter(cells => cells.length === 3 && cells[0].toLowerCase() !== 'producto');
+
+  return (
+    <div className="doc-dialog-body">
+      <header className="doc-dialog-head">
+        <div>
+          <span className="section-kicker">LEER INVENTARIO</span>
+          <h2 id="config-modal-title">Tabla de existencias y mínimos</h2>
+        </div>
+        <button className="icon-button" aria-label="Cerrar" onClick={onClose}><X size={20}/></button>
+      </header>
+      <div className="doc-dialog-content">
+        <div className="modal-grid-2">
+          <section className="modal-col">
+            <label>Datos (Producto;Existencias;Mínimo)
+              <textarea
+                className="mono-textarea"
+                rows={11}
+                maxLength={12000}
+                value={rawTable}
+                onChange={e => update('stock_table', e.target.value)}
+                placeholder={'Producto;Existencias;Mínimo\nCafé en grano;3;8\nLeche;14;12'}
+              />
+              <span className="field-help">Pega 3 columnas desde Excel o separa con punto y coma. Si queda vacío, leerá la tabla desde el mensaje del chat.</span>
+            </label>
+          </section>
+          <section className="modal-col">
+            <div className="subblock-head"><strong>Vista previa ({parsedRows.length} productos)</strong></div>
+            {parsedRows.length ? (
+              <div className="doc-table-wrap">
+                <table className="doc-table inv-preview-table">
+                  <thead><tr><th>Producto</th><th>Stock</th><th>Mínimo</th><th>Estado</th></tr></thead>
+                  <tbody>
+                    {parsedRows.map(([prod, stock, min], idx) => {
+                      const s = Number(stock);
+                      const m = Number(min);
+                      const low = Number.isFinite(s) && Number.isFinite(m) && s < m;
+                      return (
+                        <tr key={idx} className={low ? 'is-low' : ''}>
+                          <td>{prod}</td>
+                          <td>{stock}</td>
+                          <td>{min}</td>
+                          <td>{low ? `Reponer (${m - s})` : 'OK'}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="field-help">Aún no hay filas fijas; el flujo usará la tabla que envíes en el chat.</p>
+            )}
+          </section>
+        </div>
+        <div className="modal-foot">
+          <span className="field-help">Guarda el flujo para conservar esta tabla entre sesiones.</span>
+          <button type="button" className="button primary" onClick={onClose}>Listo</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Settings({node, docs, records, nodes, update, busy, isTgActive, tgStatus, onOpenModal}: {node:FlowNode; docs:Doc[]; records:RecordItem[]; nodes:FlowNode[]; update:(k:string,v:unknown)=>void; busy:boolean; isTgActive:boolean; tgStatus:string; onOpenModal:(kind: 'telegram' | 'access' | 'knowledge' | 'agent_instructions' | 'inventory_table')=>void}) {
+  const c: Config = node.data.config; const value = (k:string) => String(c[k] ?? '');
+  const knownCollections = [...new Set(['expenses', ...records.map(r => r.collection || 'expenses'), ...nodes.filter(n => n.type === 'register' || n.type === 'query').map(n => String(n.data.config?.collection || 'expenses')).filter(col => col && col !== 'all')])];
+
+  if (node.type === 'inventory') {
+    const rawTable = value('stock_table').trim();
+    const rowCount = rawTable ? rawTable.split('\n').map(l => l.trim()).filter(l => l && !l.toLowerCase().startsWith('producto')).length : 0;
+    return (
+      <div className="summary-card">
+        <div className="summary-card-head">
+          <strong>Tabla de existencias</strong>
+          <span className="summary-pill">{rowCount ? `${rowCount} productos` : 'Desde mensaje'}</span>
+        </div>
+        <p className="summary-card-meta">
+          {rowCount ? 'Conteo fijo guardado en este nodo para calcular reposición.' : 'Si está vacía, leerá las filas directamente del chat.'}
+        </p>
+        <button type="button" className="button secondary" disabled={busy} onClick={() => onOpenModal('inventory_table')}>
+          <SlidersHorizontal size={14}/> Editar tabla de existencias
+        </button>
+      </div>
+    );
+  }
+  if (node.type === 'restock') return <div className="hint"><strong>Lista de compra</strong><p>Conecta Leer inventario antes de este nodo. Para cada producto por debajo del mínimo, calcula las unidades que faltan. Conecta Exportar archivo para descargar la lista.</p></div>;
+  if (node.type === 'stock_sync') return <>
+    <label>Tabla de inventario a actualizar
+      <input
+        value={value('inventory_collection') || 'inventario_acero'}
+        onChange={e => update('inventory_collection', e.target.value)}
+        placeholder="inventario_acero"
+      />
+      <span className="field-help">Conecta Registrar información antes de este nodo. Las compras (Egreso) suman existencias y las ventas (Ingreso) las descuentan al confirmar.</span>
+    </label>
+    <div className="hint"><strong>Sincronización atómica</strong><p>El inventario solo se modifica cuando confirmas el movimiento. En cortes diarios se omite automáticamente para generar el PDF.</p></div>
+  </>;
+  if (node.type === 'message') {
+    const token = value('telegram_token');
+    const botUsername = value('telegram_bot_username');
+    const ac: AccessControlConfig = normalizeAccessControl(c.access_control);
+
+    return <>
+      <div className="sim-always-on">
+        <span className="live-dot"/>
+        <div>
+          <strong>Simulador web siempre activo</strong>
+          <small>Prueba aquí en cualquier momento sin desconectar Telegram.</small>
+        </div>
+      </div>
+
+      <div className="summary-card">
+        <div className="summary-card-head">
+          <strong><Send size={13}/> Telegram en vivo</strong>
+          <span className={`summary-pill ${isTgActive ? 'is-ok' : ''}`}>{isTgActive ? 'Activo' : token.trim() ? 'Configurado' : 'Sin conectar'}</span>
+        </div>
+        <p className="summary-card-meta">
+          {tgStatus || (isTgActive ? `Bot activo: @${botUsername || 'telegram'}` : botUsername ? `Bot vinculado: @${botUsername}` : 'Conecta tu bot de @BotFather para recibir mensajes reales.')}
+        </p>
+        <button type="button" className="button secondary" disabled={busy} onClick={() => onOpenModal('telegram')}>
+          <SlidersHorizontal size={14}/> Configurar Telegram
+        </button>
+      </div>
+
+      <div className="summary-card">
+        <div className="summary-card-head">
+          <strong><Shield size={13}/> Control de acceso y roles</strong>
+          <span className={`summary-pill ${ac.enabled ? 'is-ok' : ''}`}>{ac.enabled ? 'Activo' : 'Abierto'}</span>
+        </div>
+        <label className="check-inline">
+          <input
+            type="checkbox"
+            checked={ac.enabled}
+            onChange={e => {
+              if (e.target.checked && !c.access_control) {
+                update('access_control', { ...defaultAccessControl(), enabled: true });
+              } else {
+                update('access_control', { ...ac, enabled: e.target.checked });
+              }
+            }}
+          />
+          <span>Restringir por roles y teléfono</span>
+        </label>
+        {ac.enabled && (
+          <>
+            <p className="summary-card-meta">
+              {ac.roles.length} roles · {ac.users.length} teléfonos · {ac.unknown_policy === 'guest_role' ? 'Invitado limitado' : 'Bloquear desconocidos'}
+            </p>
+            <button type="button" className="button secondary" disabled={busy} onClick={() => onOpenModal('access')}>
+              <SlidersHorizontal size={14}/> Gestionar roles y usuarios
+            </button>
           </>
         )}
       </div>
@@ -1803,63 +2035,77 @@ function Settings({node, docs, records, nodes, update, upload, inspectDoc, remov
 
   if (node.type === 'knowledge') {
     const ids = (c.document_ids as string[]) || [];
+    const activeDocNames = ids.map(id => docs.find(d => d.id === id)?.name).filter(Boolean) as string[];
+    const hasText = Boolean(value('text').trim());
     return <>
-      <label>Texto adicional<textarea rows={3} value={value('text')} onChange={e=>update('text',e.target.value)} placeholder="Pega información extra para tu asistente…"/></label>
-      <label>Usar tabla de registros como conocimiento
-        <select value={value('include_collection')} onChange={e=>update('include_collection',e.target.value)}>
+      <label>Tabla de registros conectada
+        <select value={value('include_collection')} onChange={e => update('include_collection', e.target.value)}>
           <option value="">Ninguna tabla</option>
           <option value="all">Todas las tablas guardadas</option>
           {knownCollections.map(col => <option key={col} value={col}>{col === 'expenses' ? 'Gastos (expenses)' : col}</option>)}
         </select>
       </label>
-      <div className="label-row"><strong>Documentos (PDF / Excel / CSV / MD / TXT)</strong><span>{ids.length}/3 activos</span></div>
-      <p className="field-help">Sube tu menú en PDF, inventario en Excel o documentación en Markdown (.md). Haz clic en el ojo para ver lo que se extrajo.</p>
-      <label className="upload"><Upload size={17}/> Cargar PDF, Excel, MD o TXT<input type="file" accept=".pdf,.txt,.md,.markdown,.xlsx,.xls,.csv,application/pdf,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" disabled={busy} onChange={e=>{upload(e.target.files?.[0]);e.target.value='';}}/></label>
-      <div className="documents">
-        {docs.map(d=>(
-          <div className="document" key={d.id}>
-            <input aria-label={`Usar ${d.name}`} type="checkbox" checked={ids.includes(d.id)} disabled={!ids.includes(d.id)&&ids.length>=3} onChange={e=>update('document_ids',e.target.checked?[...ids,d.id]:ids.filter(id=>id!==d.id))}/>
-            <FileText size={16}/>
-            <span title={d.name}>{d.name}<small>{d.text_length.toLocaleString()} caracteres</small></span>
-            <button type="button" title="Ver contenido extraído" aria-label={`Ver ${d.name}`} onClick={()=>inspectDoc(d.id)} disabled={busy}><Eye size={15}/></button>
-            <button type="button" title="Eliminar documento" aria-label={`Eliminar ${d.name}`} onClick={()=>removeDoc(d.id)} disabled={busy}><Trash2 size={15}/></button>
+      <div className="summary-card">
+        <div className="summary-card-head">
+          <strong><FileText size={13}/> Fuentes y documentos</strong>
+          <span className="summary-pill">{ids.length}/3 activos</span>
+        </div>
+        {activeDocNames.length > 0 ? (
+          <div className="summary-pills">
+            {activeDocNames.map(dname => <span key={dname} className="summary-pill">{dname}</span>)}
           </div>
-        ))}
-        {!docs.length && <p className="field-help">Aún no se han cargado documentos.</p>}
+        ) : (
+          <p className="summary-card-meta">Ningún documento seleccionado.</p>
+        )}
+        {hasText && <p className="summary-card-meta">+ Incluye texto adicional de contexto.</p>}
+        <button type="button" className="button secondary" disabled={busy} onClick={() => onOpenModal('knowledge')}>
+          <Upload size={14}/> Gestionar fuentes y documentos
+        </button>
       </div>
     </>;
   }
-  if (node.type === 'agent') return <>
-    <label>Tarea del agente
-      <select value={value('mode')} onChange={e=>update('mode',e.target.value)}>
-        <option value="answer">Responder con la base de conocimiento</option>
-        <option value="extract">Extraer datos para registro</option>
-        <option value="query">Extraer filtros de consulta</option>
-      </select>
-    </label>
-    {(value('mode') === 'answer' || value('mode') === 'extract') && (
-      <label>Modelo de OpenRouter
-        <select value={value('model') || 'openai/gpt-4o-mini'} onChange={e=>update('model',e.target.value)}>
-          <option value="openai/gpt-4o-mini">GPT-4o mini (rápido)</option>
-          <option value="google/gemini-2.0-flash-001">Gemini 2.0 Flash</option>
-          <option value="anthropic/claude-3.5-haiku">Claude 3.5 Haiku</option>
-          <option value="meta-llama/llama-3.3-70b-instruct">Llama 3.3 70B</option>
+  if (node.type === 'agent') {
+    const instr = value('instructions').trim();
+    return <>
+      <label>Tarea del agente
+        <select value={value('mode')} onChange={e=>update('mode',e.target.value)}>
+          <option value="answer">Responder con la base de conocimiento</option>
+          <option value="extract">Extraer datos para registro</option>
+          <option value="query">Extraer filtros de consulta</option>
         </select>
       </label>
-    )}
-    {value('mode') === 'answer' && (
-      <label>Especialidad si conecta con Registrar
-        <select value={value('intent_mode')} onChange={e=>update('intent_mode',e.target.value)}>
-          <option value="">Automático según tabla</option>
-          <option value="quote">Cotizaciones (fecha y dirección)</option>
-          <option value="cashflow">Caja e inventario (ingresos/egresos)</option>
-          <option value="booking">Agenda de citas</option>
-        </select>
-      </label>
-    )}
-    <label>Instrucciones<textarea rows={4} value={value('instructions')} onChange={e=>update('instructions',e.target.value)} placeholder="Ej. Responde como mesero amable o extrae cliente, producto y monto…"/></label>
-    <div className="hint"><strong>OpenRouter + respaldo local</strong><p>Si <code>OPENROUTER_API_KEY</code> está configurada, el agente usa IA tanto para responder como para extraer campos personalizados.</p></div>
-  </>;
+      {(value('mode') === 'answer' || value('mode') === 'extract') && (
+        <label>Modelo de OpenRouter
+          <select value={value('model') || 'openai/gpt-4o-mini'} onChange={e=>update('model',e.target.value)}>
+            <option value="openai/gpt-4o-mini">GPT-4o mini (rápido)</option>
+            <option value="google/gemini-2.0-flash-001">Gemini 2.0 Flash</option>
+            <option value="anthropic/claude-3.5-haiku">Claude 3.5 Haiku</option>
+            <option value="meta-llama/llama-3.3-70b-instruct">Llama 3.3 70B</option>
+          </select>
+        </label>
+      )}
+      {value('mode') === 'answer' && (
+        <label>Especialidad si conecta con Registrar
+          <select value={value('intent_mode')} onChange={e=>update('intent_mode',e.target.value)}>
+            <option value="">Automático según tabla</option>
+            <option value="quote">Cotizaciones (fecha y dirección)</option>
+            <option value="cashflow">Caja e inventario (ingresos/egresos)</option>
+            <option value="booking">Agenda de citas</option>
+          </select>
+        </label>
+      )}
+      <div className="summary-card">
+        <div className="summary-card-head">
+          <strong><Sparkles size={13}/> Instrucciones del agente</strong>
+          <span className="summary-pill">{instr ? `${instr.length} car.` : 'Vacío'}</span>
+        </div>
+        <p className="summary-preview">{instr || 'Sin instrucciones personalizadas.'}</p>
+        <button type="button" className="button secondary" disabled={busy} onClick={() => onOpenModal('agent_instructions')}>
+          <SlidersHorizontal size={14}/> Editar instrucciones
+        </button>
+      </div>
+    </>;
+  }
   if (node.type === 'reply') {
     const regNode = nodes.find(n => n.type === 'register');
     const regFields = String(regNode?.data.config?.fields ?? '').trim();
