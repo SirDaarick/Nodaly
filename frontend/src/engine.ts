@@ -112,7 +112,7 @@ export function answerFromSources(
     const names = sources.map((s) => s.docName).join(', ');
     const hint = instructions.trim() ? `\n${instructions.trim()}` : '';
     return {
-      reply: `¡Hola! Estoy conectado a: ${names}. Pregúntame sobre platillos, precios o disponibilidad en inventario.${hint}`,
+      reply: `¡Hola! Estoy conectado a: ${names}. Pregúntame sobre la información disponible en las fuentes conectadas.${hint}`,
       citations: sources.map((s) => ({ name: s.docName })),
     };
   }
@@ -293,7 +293,7 @@ export function answerFromSources(
   }
 
   return {
-    reply: 'No encontré esa información exacta en los documentos conectados. Prueba preguntar por un platillo, precio o producto del inventario.',
+    reply: 'No encontré esa información exacta en los documentos autorizados. Prueba preguntar por los datos disponibles en las fuentes conectadas.',
     citations: [],
   };
 }

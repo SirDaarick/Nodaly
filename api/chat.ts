@@ -19,7 +19,32 @@ type ChatRequestBody = {
   collection?: string;
   history?: ChatMessage[];
   sources?: SourcePayload[];
+  role_name?: string;
+  blocked_topics?: string;
 };
+
+function stripAccents(value: string): string {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchesBlockedTopic(message: string, blockedTopics: string): string | null {
+  const normMsg = stripAccents(message);
+  const terms = blockedTopics.split(/[,;\n]+/).map((t) => t.trim()).filter((t) => t.length >= 2);
+  for (const original of terms) {
+    const term = stripAccents(original);
+    if (term.length < 2) continue;
+    if (/\s/.test(term)) {
+      if (normMsg.includes(term)) return original;
+    } else if (new RegExp(`(^|[^a-z0-9])${escapeRegExp(term)}($|[^a-z0-9])`).test(normMsg)) {
+      return original;
+    }
+  }
+  return null;
+}
 
 const DEFAULT_MODEL = process.env.OPENROUTER_MODEL || 'openai/gpt-4o-mini';
 
@@ -106,6 +131,21 @@ export default async function handler(req: any, res: any) {
     }
   }
 
+  const roleName = String(body.role_name ?? '').trim();
+  const blockedTopics = String(body.blocked_topics ?? '').trim();
+
+  if (mode === 'answer' && blockedTopics) {
+    const hit = matchesBlockedTopic(message, blockedTopics);
+    if (hit) {
+      res.status(200).json({
+        reply: `Tu rol (${roleName || 'asignado'}) no tiene autorización para consultar información sobre ese tema.`,
+        blocked: true,
+        used_llm: false,
+      });
+      return;
+    }
+  }
+
   const contextBlock = sources.length
     ? sources
         .map((s) => {
@@ -115,10 +155,19 @@ export default async function handler(req: any, res: any) {
         .join('\n\n---\n\n')
     : 'No hay documentos conectados.';
 
+  const roleGuardrail = roleName || blockedTopics
+    ? [
+        `REGLAS DE ACCESO DEL ROL "${roleName || 'Usuario'}":`,
+        '- Responde únicamente con base en las fuentes autorizadas proporcionadas.',
+        blockedTopics ? `- Temas estrictamente prohibidos para este rol: ${blockedTopics}. Si preguntan por ellos, rechaza la solicitud.` : '',
+      ].filter(Boolean).join('\n')
+    : '';
+
   const systemPrompt = [
     'Eres un asistente útil en un chat de WhatsApp conectado a un flujo de Nodaly.',
     'Responde siempre en español, de forma clara, amable y concisa.',
     'Usa únicamente la información de las fuentes proporcionadas cuando respondas sobre menú, precios o inventario. Si un dato no aparece en las fuentes, dilo claramente.',
+    roleGuardrail,
     instructions ? `Instrucciones adicionales del agente:\n${instructions}` : '',
     `FUENTES CONECTADAS:\n${contextBlock}`,
   ]

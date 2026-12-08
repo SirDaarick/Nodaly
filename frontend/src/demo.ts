@@ -18,6 +18,12 @@ import {
   type SourceCitation,
 } from './engine';
 import type { FlowEdge, FlowNode } from './model';
+import {
+  buildRoleGuardrailPrompt,
+  matchesBlockedTopic,
+  resolveAccess,
+  type AccessRole,
+} from './access';
 
 type ChatTurn = { role: 'user' | 'assistant'; content: string };
 type RunRequest = {
@@ -27,6 +33,10 @@ type RunRequest = {
   run_id: string;
   confirm: boolean;
   history?: ChatTurn[];
+  sender_phone?: string;
+  sender_pin?: string;
+  sender_channel?: string;
+  sender_verified?: boolean;
 };
 type SavedWorkflow = { id: string; name: string; nodes: FlowNode[]; edges: FlowEdge[] };
 
@@ -60,6 +70,8 @@ async function tryOpenRouter(
   model: string,
   history: ChatTurn[],
   sources: KnowledgeSource[],
+  roleName = '',
+  blockedTopics = '',
 ): Promise<{ reply: string; model: string } | null> {
   if (typeof window === 'undefined' || typeof fetch !== 'function') return null;
 
@@ -82,6 +94,8 @@ async function tryOpenRouter(
         model: model || undefined,
         history,
         sources: flatSources,
+        ...(roleName ? { role_name: roleName } : {}),
+        ...(blockedTopics ? { blocked_topics: blockedTopics } : {}),
       }),
     });
     if (!res.ok) return null;
@@ -495,9 +509,91 @@ export function createDemo() {
       if (!col || col === 'all') return [...records];
       return records.filter((r) => (r.collection || 'expenses').toLowerCase() === col.toLowerCase());
     }
+    if (method === 'GET' && path === '/telegram/status') {
+      const bots = workflows
+        .map((w) => {
+          const msg = w.nodes.find((n) => n.type === 'message');
+          const cfg = msg?.data.config ?? {};
+          const token = String(cfg.telegram_token ?? '').trim();
+          const active = Boolean(cfg.telegram_active && token);
+          if (!token && !active) return null;
+          return {
+            workflow_id: w.id,
+            workflow_name: w.name,
+            bot_username: String(cfg.telegram_bot_username ?? ''),
+            active: active ? 1 : 0,
+            auto_confirm: cfg.telegram_auto_confirm !== false ? 1 : 0,
+            mode: 'polling',
+            last_error: '',
+          };
+        })
+        .filter(Boolean);
+      return { bots, recent_events: [] };
+    }
+    if (method === 'POST' && path === '/telegram/activate') {
+      const body = JSON.parse(String(options?.body ?? '{}')) as {
+        workflow_id: string;
+        name: string;
+        nodes: FlowNode[];
+        edges: FlowEdge[];
+        token: string;
+        auto_confirm?: boolean;
+      };
+      const cleanToken = String(body.token ?? '').trim();
+      const updatedNodes = body.nodes.map((n) =>
+        n.type === 'message'
+          ? {
+              ...n,
+              data: {
+                ...n.data,
+                config: {
+                  ...n.data.config,
+                  channel: 'telegram',
+                  telegram_token: cleanToken,
+                  telegram_active: true,
+                  telegram_auto_confirm: body.auto_confirm !== false,
+                },
+              },
+            }
+          : n,
+      );
+      for (const wf of workflows) {
+        if (wf.id === body.workflow_id) continue;
+        const msg = wf.nodes.find((n) => n.type === 'message');
+        if (msg && String(msg.data.config?.telegram_token ?? '').trim() === cleanToken) {
+          msg.data.config = { ...msg.data.config, telegram_active: false };
+        }
+      }
+      const idx = workflows.findIndex((w) => w.id === body.workflow_id);
+      const entry: SavedWorkflow = { id: body.workflow_id, name: body.name, nodes: updatedNodes, edges: body.edges };
+      if (idx >= 0) workflows[idx] = entry;
+      else workflows.unshift(entry);
+      persistWorkflows();
+      return { ok: true, workflow_id: body.workflow_id, active: true, nodes: updatedNodes };
+    }
+    if (method === 'POST' && path === '/telegram/deactivate') {
+      const body = JSON.parse(String(options?.body ?? '{}')) as { workflow_id: string };
+      const wf = workflows.find((w) => w.id === body.workflow_id);
+      if (wf) {
+        const msg = wf.nodes.find((n) => n.type === 'message');
+        if (msg) msg.data.config = { ...msg.data.config, telegram_active: false };
+        persistWorkflows();
+      }
+      return { ok: true, workflow_id: body.workflow_id, active: false };
+    }
+
     if (path !== '/run') throw new Error('Esta acción no está disponible en este modo.');
 
-    const { nodes, edges, message, run_id, confirm, history = [] } = JSON.parse(String(options?.body)) as RunRequest;
+    const {
+      nodes,
+      edges,
+      message,
+      run_id,
+      confirm,
+      history = [],
+      sender_phone = '',
+      sender_pin = '',
+    } = JSON.parse(String(options?.body)) as RunRequest;
     const steps: { node_id: string; status: string; output: unknown }[] = [];
     const result: Record<string, unknown> = { run_id, mode: 'showcase', steps, status: 'completed', reply: '' };
     const failRun = (msg: string) => ({ ...result, status: 'error', error: msg });
@@ -586,6 +682,7 @@ export function createDemo() {
     let skipRegisterFlow = false;
     let agentReplyText = '';
     let didCommitSingle = false;
+    let activeRole: AccessRole | null = null;
 
     try {
       for (let i = 0; i < order.length; i++) {
@@ -594,65 +691,134 @@ export function createDemo() {
         let output: unknown = previous;
 
         if (node.type === 'message') {
+          const access = resolveAccess(cfg.access_control, sender_phone, sender_pin);
+          if (access.enabled) {
+            result.access = {
+              enabled: true,
+              allowed: access.allowed,
+              role_id: access.role?.id ?? '',
+              role_name: access.role?.name ?? '',
+              user_name: access.user?.name ?? '',
+              phone: sender_phone,
+              reason: access.reason,
+            };
+            if (access.awaiting_verification) {
+              result.status = 'awaiting_verification';
+              result.reply = access.denied_message;
+              addStep(node, access.denied_message, 'awaiting_verification');
+              return result;
+            }
+            if (!access.allowed) {
+              result.status = 'access_denied';
+              result.reply = access.denied_message;
+              addStep(node, access.denied_message, 'access_denied');
+              return result;
+            }
+            activeRole = access.role;
+          }
           output = message;
         } else if (node.type === 'inventory') {
+          if (activeRole && !activeRole.allow_reports) {
+            const deny = `Tu rol (${activeRole.name}) no tiene permiso para consultar inventario.`;
+            result.status = 'access_denied';
+            result.reply = deny;
+            addStep(node, deny, 'access_denied');
+            return result;
+          }
           if (order[i - 1]?.type !== 'message') throw new Error('Conecta Recibir mensaje antes de Leer inventario.');
           const table = cfg.stock_table ?? '';
           stockSheet = readInventory(typeof table === 'string' && !table.trim() ? message : table);
           output = stockSheet;
         } else if (node.type === 'restock') {
+          if (activeRole && !activeRole.allow_reports) {
+            const deny = `Tu rol (${activeRole.name}) no tiene permiso para calcular reposición.`;
+            result.status = 'access_denied';
+            result.reply = deny;
+            addStep(node, deny, 'access_denied');
+            return result;
+          }
           if (order[i - 1]?.type !== 'inventory' || !stockSheet) throw new Error('Conecta Leer inventario antes de Calcular reposición.');
           stockSheet = planRestock(stockSheet);
           output = stockSheet;
         } else if (node.type === 'agent') {
           const mode = String(cfg.mode ?? 'answer');
+          if (activeRole && mode === 'answer' && !activeRole.allow_knowledge) {
+            const deny = `Tu rol (${activeRole.name}) no tiene permiso para consultar la base de conocimiento.`;
+            result.status = 'access_denied';
+            result.reply = deny;
+            addStep(node, deny, 'access_denied');
+            return result;
+          }
+          if (activeRole && mode === 'answer' && matchesBlockedTopic(message, activeRole.blocked_topics)) {
+            const deny = `Tu rol (${activeRole.name}) no tiene autorización para consultar información sobre ese tema.`;
+            result.status = 'access_denied';
+            result.reply = deny;
+            addStep(node, deny, 'access_denied');
+            return result;
+          }
           const contextIds = contexts.get(node.id) ?? [];
           const sources: KnowledgeSource[] = [];
+          const allowedDocSet = activeRole && activeRole.allowed_document_ids.length > 0
+            ? new Set(activeRole.allowed_document_ids)
+            : null;
+          const allowedColSet = activeRole && activeRole.allowed_collections.length > 0
+            ? new Set(activeRole.allowed_collections.map((c) => c.toLowerCase()))
+            : null;
 
-          for (const cid of contextIds) {
-            const kn = byId.get(cid);
-            if (!kn) continue;
-            const kcfg = kn.data.config ?? {};
-            const pasted = String(kcfg.text ?? '').trim();
-            const docIds = Array.isArray(kcfg.document_ids) ? (kcfg.document_ids as string[]) : [];
-            const incCol = String(kcfg.include_collection ?? '').trim();
-            let countForNode = 0;
+          if (!activeRole || activeRole.allow_knowledge) {
+            for (const cid of contextIds) {
+              const kn = byId.get(cid);
+              if (!kn) continue;
+              const kcfg = kn.data.config ?? {};
+              const pasted = String(kcfg.text ?? '').trim();
+              const docIds = Array.isArray(kcfg.document_ids) ? (kcfg.document_ids as string[]) : [];
+              const incCol = String(kcfg.include_collection ?? '').trim();
+              let countForNode = 0;
 
-            if (pasted) {
-              sources.push({
-                docName: 'Texto pegado',
-                kind: 'text',
-                sections: [{ label: 'Texto pegado', text: pasted }],
-              });
-              countForNode += 1;
-            }
-            for (const did of docIds) {
-              const doc = documents.find((d) => d.id === did);
-              if (doc) {
-                sources.push({ docName: doc.name, kind: doc.kind, sections: doc.sections });
-                countForNode += doc.sections.length;
+              if (pasted) {
+                sources.push({
+                  docName: 'Texto pegado',
+                  kind: 'text',
+                  sections: [{ label: 'Texto pegado', text: pasted }],
+                });
+                countForNode += 1;
               }
+              for (const did of docIds) {
+                if (allowedDocSet && !allowedDocSet.has(did)) continue;
+                const doc = documents.find((d) => d.id === did);
+                if (doc) {
+                  sources.push({ docName: doc.name, kind: doc.kind, sections: doc.sections });
+                  countForNode += doc.sections.length;
+                }
+              }
+              if (incCol && (!activeRole || (activeRole.allow_reports && (!allowedColSet || allowedColSet.has(incCol.toLowerCase()))))) {
+                const matchedRecs = incCol === 'all'
+                  ? records
+                  : records.filter((r) => (r.collection || 'expenses').toLowerCase() === incCol.toLowerCase());
+                const rowsText = matchedRecs.map(formatRecordSummaryLine).join('\n');
+                sources.push({
+                  docName: 'Registros guardados',
+                  kind: 'excel',
+                  sections: [{
+                    label: `Tabla (${incCol})`,
+                    sheet: 'Registros',
+                    text: rowsText || 'No hay registros guardados en esta tabla.',
+                  }],
+                });
+                countForNode += 1;
+              }
+              addStep(kn, { sources: countForNode });
             }
-            if (incCol) {
-              const matchedRecs = incCol === 'all'
-                ? records
-                : records.filter((r) => (r.collection || 'expenses').toLowerCase() === incCol.toLowerCase());
-              const rowsText = matchedRecs.map(formatRecordSummaryLine).join('\n');
-              sources.push({
-                docName: 'Registros guardados',
-                kind: 'excel',
-                sections: [{
-                  label: `Tabla (${incCol})`,
-                  sheet: 'Registros',
-                  text: rowsText || 'No hay registros guardados en esta tabla.',
-                }],
-              });
-              countForNode += 1;
-            }
-            addStep(kn, { sources: countForNode });
           }
 
           if (cutMode) {
+            if (activeRole && !activeRole.allow_reports) {
+              const deny = `Tu rol (${activeRole.name}) no tiene permiso para consultar cortes o reportes.`;
+              result.status = 'access_denied';
+              result.reply = deny;
+              addStep(node, deny, 'access_denied');
+              return result;
+            }
             output = extractFilters(message);
           } else if (mode === 'answer') {
             if (Array.isArray(previous)) {
@@ -672,9 +838,20 @@ export function createDemo() {
                 }],
               });
             }
-            const instructions = String(cfg.instructions ?? '');
+            const baseInstructions = String(cfg.instructions ?? '');
+            const instructions = activeRole
+              ? [baseInstructions, buildRoleGuardrailPrompt(activeRole)].filter(Boolean).join('\n\n')
+              : baseInstructions;
             const model = String(cfg.model ?? '');
-            const llm = await tryOpenRouter(message, instructions, model, history, sources);
+            const llm = await tryOpenRouter(
+              message,
+              instructions,
+              model,
+              history,
+              sources,
+              activeRole?.name ?? '',
+              activeRole?.blocked_topics ?? '',
+            );
             if (llm) {
               output = llm.reply;
               result.used_llm = true;
@@ -731,6 +908,13 @@ export function createDemo() {
             throw new Error('Elige un modo válido para el agente de IA.');
           }
         } else if (node.type === 'register') {
+          if (activeRole && !activeRole.allow_write) {
+            const deny = `Tu rol (${activeRole.name}) no tiene permiso para registrar información.`;
+            result.status = 'access_denied';
+            result.reply = deny;
+            addStep(node, deny, 'access_denied');
+            return result;
+          }
           if (cutMode) {
             addStep(node, 'Omitido (generando corte acumulado)', 'skipped');
             if (!order.slice(i + 1).some((n) => n.type === 'query')) {
@@ -774,6 +958,17 @@ export function createDemo() {
           pendingToCommit = { preview, collection: saved?.collection || targetCol };
           didCommitSingle = true;
         } else if (node.type === 'query') {
+          if (activeRole) {
+            const qcol = String(cfg.collection ?? 'expenses').trim() || 'expenses';
+            const allowedCols = new Set(activeRole.allowed_collections.map((c) => c.toLowerCase()));
+            if (!activeRole.allow_reports || (allowedCols.size > 0 && !allowedCols.has(qcol.toLowerCase()))) {
+              const deny = `Tu rol (${activeRole.name}) no tiene permiso para consultar registros.`;
+              result.status = 'access_denied';
+              result.reply = deny;
+              addStep(node, deny, 'access_denied');
+              return result;
+            }
+          }
           if (didCommitSingle && !cutMode && order.slice(i + 1).some((n) => n.type === 'report')) {
             addStep(node, 'Omitido (registro individual guardado)', 'skipped');
             continue;
@@ -782,6 +977,13 @@ export function createDemo() {
           output = queried;
           lastRows = queried;
         } else if (node.type === 'report') {
+          if (activeRole && !activeRole.allow_reports) {
+            const deny = `Tu rol (${activeRole.name}) no tiene permiso para generar informes.`;
+            result.status = 'access_denied';
+            result.reply = deny;
+            addStep(node, deny, 'access_denied');
+            return result;
+          }
           if (didCommitSingle && !cutMode) {
             addStep(node, 'Omitido (registro individual guardado)', 'skipped');
             continue;
@@ -793,6 +995,13 @@ export function createDemo() {
           output = report;
           result.report = report;
         } else if (node.type === 'export') {
+          if (activeRole && !activeRole.allow_reports) {
+            const deny = `Tu rol (${activeRole.name}) no tiene permiso para exportar archivos.`;
+            result.status = 'access_denied';
+            result.reply = deny;
+            addStep(node, deny, 'access_denied');
+            return result;
+          }
           const trig = String(cfg.trigger_mode ?? 'auto');
           const hasReportNode = order.some((n) => n.type === 'report');
           if (skipRegisterFlow) {

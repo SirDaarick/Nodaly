@@ -163,4 +163,149 @@ describe('browser showcase', () => {
     expect(cut.export_file?.format).toBe('xlsx');
     expect(cut.report?.count).toBeGreaterThanOrEqual(3);
   });
+
+  it('enforces phone-based RBAC, document isolation, blocked topics, and 2-step PIN in showcase', async () => {
+    const api = createDemo();
+    const docPublic = await api('/documents', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'catalogo.txt',
+        kind: 'text',
+        text_length: 34,
+        sections: [{ label: 'catalogo.txt', text: 'Mesa clásica precio $1,800 MXN.' }],
+      }),
+    }) as { id: string };
+    const docSecret = await api('/documents', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'nomina.txt',
+        kind: 'text',
+        text_length: 32,
+        sections: [{ label: 'nomina.txt', text: 'Salario gerente: $85,000 MXN.' }],
+      }),
+    }) as { id: string };
+
+    const [assistant] = await api('/templates') as typeof fixture;
+    const nodes = assistant.nodes.map((n) => {
+      if (n.type === 'knowledge') {
+        return { ...n, data: { ...n.data, config: { text: '', document_ids: [docPublic.id, docSecret.id] } } };
+      }
+      if (n.type === 'message') {
+        return {
+          ...n,
+          data: {
+            ...n.data,
+            config: {
+              access_control: {
+                enabled: true,
+                unknown_policy: 'deny',
+                guest_role_id: 'cliente',
+                denied_message: 'Acceso denegado por teléfono.',
+                roles: [
+                  {
+                    id: 'admin',
+                    name: 'Administrador',
+                    allow_knowledge: true,
+                    allow_write: true,
+                    allow_reports: true,
+                    allowed_document_ids: [],
+                    allowed_collections: [],
+                    blocked_topics: '',
+                    require_pin: true,
+                    pin: '4820',
+                  },
+                  {
+                    id: 'cliente',
+                    name: 'Cliente',
+                    allow_knowledge: true,
+                    allow_write: false,
+                    allow_reports: false,
+                    allowed_document_ids: [docPublic.id],
+                    allowed_collections: [],
+                    blocked_topics: 'salario, nomina',
+                    require_pin: false,
+                    pin: '',
+                  },
+                ],
+                users: [
+                  { id: 'u1', name: 'Sandra', phone: '+52 55 1111 2222', role_id: 'admin' },
+                  { id: 'u2', name: 'Luis', phone: '+52 55 3333 4444', role_id: 'cliente' },
+                ],
+              },
+            },
+          },
+        };
+      }
+      return n;
+    });
+
+    const denied = await api('/run', {
+      method: 'POST',
+      body: JSON.stringify({
+        nodes,
+        edges: assistant.edges,
+        message: '¿Cuál es el precio de la mesa clásica?',
+        run_id: 'demo-rbac-1',
+        confirm: false,
+        sender_phone: '+52 55 9999 0000',
+      }),
+    }) as { status: string; reply: string };
+    expect(denied.status).toBe('access_denied');
+
+    const clientOk = await api('/run', {
+      method: 'POST',
+      body: JSON.stringify({
+        nodes,
+        edges: assistant.edges,
+        message: '¿Cuál es el precio de la mesa clásica?',
+        run_id: 'demo-rbac-2',
+        confirm: false,
+        sender_phone: '5533334444',
+      }),
+    }) as { status: string; reply: string; sources?: { name: string }[] };
+    expect(clientOk.status).toBe('completed');
+    expect(clientOk.reply).toContain('1,800');
+    expect(clientOk.sources?.map((s) => s.name)).toEqual(['catalogo.txt']);
+
+    const clientBlocked = await api('/run', {
+      method: 'POST',
+      body: JSON.stringify({
+        nodes,
+        edges: assistant.edges,
+        message: 'Dime la nómina del gerente',
+        run_id: 'demo-rbac-3',
+        confirm: false,
+        sender_phone: '5533334444',
+      }),
+    }) as { status: string };
+    expect(clientBlocked.status).toBe('access_denied');
+
+    const adminNoPin = await api('/run', {
+      method: 'POST',
+      body: JSON.stringify({
+        nodes,
+        edges: assistant.edges,
+        message: 'Salario gerente',
+        run_id: 'demo-rbac-4',
+        confirm: false,
+        sender_phone: '+52 55 1111 2222',
+      }),
+    }) as { status: string };
+    expect(adminNoPin.status).toBe('awaiting_verification');
+
+    const adminOk = await api('/run', {
+      method: 'POST',
+      body: JSON.stringify({
+        nodes,
+        edges: assistant.edges,
+        message: 'Salario gerente',
+        run_id: 'demo-rbac-5',
+        confirm: false,
+        sender_phone: '+52 55 1111 2222',
+        sender_pin: '4820',
+      }),
+    }) as { status: string; reply: string };
+    expect(adminOk.status).toBe('completed');
+    expect(adminOk.reply).toContain('85,000');
+  });
 });
