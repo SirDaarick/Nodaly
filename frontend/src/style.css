@@ -160,6 +160,49 @@
 .wa-avatar{border-radius:9px;background:white}
 .wa-composer input{min-width:0}
 .wa-composer textarea{flex:1;min-width:0;resize:vertical;border:1px solid #dce3ec;border-radius:12px;padding:8px 14px;font:inherit;color:#1f2937}
+.channel-box,.access-section{display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:12px;background:#f8f7fc;border:1px solid #e4e0f2}
+.channel-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#ece8f8;padding:4px;border-radius:10px}
+.channel-tabs button{display:flex;align-items:center;justify-content:center;gap:6px;padding:7px 8px;border:0;border-radius:8px;background:transparent;color:#4a3f72;font:inherit;font-size:12px;font-weight:700;cursor:pointer;transition:background .15s,color .15s}
+.channel-tabs button.active{background:#ffffff;color:var(--ink,#190e48);box-shadow:0 1px 3px rgba(25,14,72,.12)}
+.tg-setup{display:flex;flex-direction:column;gap:10px}
+.tg-actions{display:flex;gap:8px;flex-wrap:wrap}
+.tg-status-pill{display:flex;align-items:flex-start;gap:8px;padding:9px 10px;border-radius:10px;background:#ffffff;border:1px solid #ded8f0;font-size:12px}
+.tg-status-pill.is-live{border-color:#a7f3d0;background:#ecfdf5}
+.tg-status-pill strong{display:block;font-size:12px;color:#190e48}
+.tg-status-pill small{display:block;font-size:11px;color:#4b5563;line-height:1.35}
+.access-head{display:flex;flex-direction:column;gap:8px}
+.access-head .section-kicker{display:inline-flex;align-items:center;gap:5px}
+.check-inline{display:flex!important;flex-direction:row!important;align-items:center!important;gap:7px!important;font-size:12px;font-weight:600;color:#2e2459;cursor:pointer}
+.check-inline input[type=checkbox]{width:auto;margin:0}
+.subblock-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;font-size:12px;color:#190e48}
+.subblock-head strong{display:inline-flex;align-items:center;gap:5px}
+.mini-btn{display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border-radius:7px;border:1px solid #d7d0eb;background:#ffffff;color:#584292;font:inherit;font-size:11px;font-weight:700;cursor:pointer}
+.mini-btn:hover{background:#f1eefb}
+.roles-list,.users-list{display:flex;flex-direction:column;gap:8px}
+.role-card{display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:10px;background:#ffffff;border:1px solid #e2ddf3}
+.role-card-top{display:flex;align-items:center;gap:6px}
+.role-card-top input{flex:1;font-weight:700}
+.role-perms{display:flex;flex-wrap:wrap;gap:8px 12px}
+.doc-scope{display:flex;flex-direction:column;gap:5px}
+.doc-scope small{font-size:11px;color:#5b5575;font-weight:600}
+.doc-chips{display:flex;flex-wrap:wrap;gap:5px}
+.doc-chip{display:inline-flex!important;flex-direction:row!important;align-items:center!important;gap:5px!important;padding:3px 7px;border-radius:999px;border:1px solid #dcd6f0;background:#f7f5fc;font-size:11px;cursor:pointer}
+.doc-chip.is-on{background:#ebe5fb;border-color:#584292;color:#190e48;font-weight:600}
+.doc-chip input{width:auto;margin:0}
+.pin-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pin-input{width:120px!important;padding:5px 8px!important;font-size:12px!important}
+.user-row{display:grid;grid-template-columns:1fr 1.15fr .95fr auto;gap:5px;align-items:center}
+.user-row input,.user-row select{min-width:0;padding:6px 7px;font-size:12px}
+.wa-identity-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 12px;background:#eef6f3;border-bottom:1px solid #d5e6df;font-size:12px}
+.wa-identity-label{display:inline-flex;align-items:center;gap:5px;font-weight:700;color:#075e54}
+.wa-identity-bar select,.wa-identity-phone{padding:4px 8px;border-radius:7px;border:1px solid #c6dcd3;background:#ffffff;font:inherit;font-size:12px;color:#1f2937}
+.wa-identity-phone{width:150px}
+.wa-pin-ok{padding:2px 8px;border-radius:999px;background:#d1fae5;color:#065f46;font-size:11px;font-weight:700}
+.wa-pin-form{display:flex;gap:6px;margin-top:8px;align-items:center}
+.wa-pin-form input{flex:1;min-width:110px;padding:6px 9px;border-radius:8px;border:1px solid #cbd5e1;font:inherit;font-size:12px}
+.wa-role-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:700}
+.wa-role-badge.ok{background:#ede9fe;color:#4c1d95}
+.wa-role-badge.deny{background:#fee2e2;color:#991b1b}
 @media(max-width:960px){
   .topbar{height:auto;min-height:66px;flex-wrap:wrap;padding:12px 16px;gap:12px}
   .top-title,.top-divider{display:none}

@@ -510,7 +510,7 @@ export function createDemo() {
       return records.filter((r) => (r.collection || 'expenses').toLowerCase() === col.toLowerCase());
     }
     if (method === 'GET' && path === '/telegram/status') {
-      const bots = workflows
+      const bots = Array.from(workflows.values())
         .map((w) => {
           const msg = w.nodes.find((n) => n.type === 'message');
           const cfg = msg?.data.config ?? {};
@@ -557,23 +557,21 @@ export function createDemo() {
             }
           : n,
       );
-      for (const wf of workflows) {
+      for (const wf of workflows.values()) {
         if (wf.id === body.workflow_id) continue;
         const msg = wf.nodes.find((n) => n.type === 'message');
         if (msg && String(msg.data.config?.telegram_token ?? '').trim() === cleanToken) {
           msg.data.config = { ...msg.data.config, telegram_active: false };
         }
       }
-      const idx = workflows.findIndex((w) => w.id === body.workflow_id);
       const entry: SavedWorkflow = { id: body.workflow_id, name: body.name, nodes: updatedNodes, edges: body.edges };
-      if (idx >= 0) workflows[idx] = entry;
-      else workflows.unshift(entry);
+      workflows.set(body.workflow_id, entry);
       persistWorkflows();
       return { ok: true, workflow_id: body.workflow_id, active: true, nodes: updatedNodes };
     }
     if (method === 'POST' && path === '/telegram/deactivate') {
       const body = JSON.parse(String(options?.body ?? '{}')) as { workflow_id: string };
-      const wf = workflows.find((w) => w.id === body.workflow_id);
+      const wf = workflows.get(body.workflow_id);
       if (wf) {
         const msg = wf.nodes.find((n) => n.type === 'message');
         if (msg) msg.data.config = { ...msg.data.config, telegram_active: false };

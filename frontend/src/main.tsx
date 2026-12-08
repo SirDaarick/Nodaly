@@ -2,9 +2,18 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ReactFlow, ReactFlowProvider, useReactFlow, useNodesInitialized, Position, Background, Controls, addEdge, applyNodeChanges, applyEdgeChanges, type Node, type Edge, type NodeChange, type EdgeChange, type Connection } from '@xyflow/react';
-import { Bell, BookOpen, Check, ChevronDown, CircleHelp, Database, Download, Eye, FileText, MessageCircle, Play, Presentation, Plus, Save, Send, Sparkles, Trash2, Upload, X, Zap } from 'lucide-react';
+import { Bell, BookOpen, Check, ChevronDown, CircleHelp, Database, Download, Eye, FileText, Lock, MessageCircle, Phone, Play, Presentation, Plus, Save, Send, Shield, Sparkles, Trash2, Upload, X, Zap } from 'lucide-react';
 import '@xyflow/react/dist/style.css';
 import './style.css';
+import {
+  defaultAccessControl,
+  normalizeAccessControl,
+  resolveAccess,
+  type AccessControlConfig,
+  type AccessRole,
+  type AccessSummary,
+  type AccessUser,
+} from './access';
 import { createDemo } from './demo';
 import { parseDocumentFile, type StoredDocument } from './documents';
 import { exportPrintPdf, exportRowsToExcel } from './exports';
@@ -20,6 +29,7 @@ type Run = {
   mode: string;
   used_llm?: boolean;
   llm_model?: string;
+  access?: AccessSummary;
   steps: Step[];
   reply: string;
   error?: string;
@@ -27,6 +37,19 @@ type Run = {
   sources?: { name: string; page?: number; sheet?: string }[];
   report?: { title?: string; total: string; count: number; groups: { category: string; total: string; count: number }[] };
   export_file?: { format: 'xlsx' | 'pdf'; filename: string; title: string; rows: Record<string, string | number>[]; summary: string };
+};
+type TgBotStatus = {
+  workflow_id: string;
+  workflow_name?: string;
+  bot_username: string;
+  active: number;
+  auto_confirm?: number;
+  mode?: string;
+  last_error?: string;
+};
+type TgStatusResponse = {
+  bots: TgBotStatus[];
+  recent_events: { id: string; workflow_id: string; from_user: string; text: string; reply: string; run: Run }[];
 };
 type RecordItem = { id: string; date: string; concept: string; category: string; amount: string; collection?: string; data?: Record<string, unknown> };
 type ChatEntry = {
@@ -53,6 +76,8 @@ const showcase = import.meta.env.MODE === 'showcase';
 const demo = showcase ? createDemo() : null;
 const BACKEND_URL_KEY = 'nodaly.backendUrl.v1';
 const NOTIFICATIONS_KEY = 'nodaly.notifications.v1';
+const TG_OFFSETS_KEY = 'nodaly.tg.offsets.v1';
+const TG_CONTACTS_KEY = 'nodaly.tg.contacts.v1';
 
 function getInitialBackendUrl(): string {
   try {
@@ -141,17 +166,36 @@ function App() {
   const [backendUrl, setBackendUrl] = useState<string>(() => getInitialBackendUrl());
   const [backendInput, setBackendInput] = useState<string>(() => getInitialBackendUrl());
   const [recordsFilter, setRecordsFilter] = useState<string>('all');
-  const [tgPolling, setTgPolling] = useState(false);
+  const [tgBots, setTgBots] = useState<TgBotStatus[]>([]);
   const [tgStatus, setTgStatus] = useState('');
-  const tgOffsetRef = useRef<number>(0);
+  const [simIdentity, setSimIdentity] = useState<string>('unregistered');
+  const [simCustomPhone, setSimCustomPhone] = useState<string>('');
+  const [simPin, setSimPin] = useState<string>('');
+  const [simPendingMsg, setSimPendingMsg] = useState<string>('');
+  const [simPinInput, setSimPinInput] = useState<string>('');
+  const seenTgEventsRef = useRef<Set<string>>(new Set());
   const presentationDialog = useRef<HTMLDialogElement>(null);
   const docDialog = useRef<HTMLDialogElement>(null);
   const ngrokDialog = useRef<HTMLDialogElement>(null);
   const [presentationOpen, setPresentationOpen] = useState(false);
   const current = nodes.find(n => n.id === selected);
+  const messageNode = nodes.find(n => n.type === 'message');
+  const accessConfig = normalizeAccessControl(messageNode?.data.config?.access_control);
   const refreshDocs = (url = backendUrl) => api<Doc[]>('/documents', undefined, url).then(setDocs);
   const refreshRecords = (url = backendUrl) => api<RecordItem[]>('/records', undefined, url).then(setRecords);
   const refreshFlows = (url = backendUrl) => api<Flow[]>('/workflows', undefined, url).then(setFlows);
+  const refreshTgStatus = useCallback((url = backendUrl) =>
+    api<TgStatusResponse>('/telegram/status', undefined, url)
+      .then(res => { setTgBots(res.bots || []); return res; })
+      .catch(() => null),
+  [backendUrl]);
+
+  const activeSimPhone = (() => {
+    if (!accessConfig.enabled) return '';
+    if (simIdentity === 'unregistered') return '';
+    if (simIdentity === 'custom') return simCustomPhone.trim();
+    return accessConfig.users.find(u => u.id === simIdentity)?.phone || '';
+  })();
 
   useEffect(() => {
     setMode('connecting');
@@ -161,8 +205,9 @@ function App() {
       api<Flow[]>('/workflows', undefined, backendUrl),
       api<Doc[]>('/documents', undefined, backendUrl),
       api<RecordItem[]>('/records', undefined, backendUrl),
+      api<TgStatusResponse>('/telegram/status', undefined, backendUrl).catch(() => ({ bots: [], recent_events: [] })),
     ])
-      .then(([health, ts, fs, ds, rs]) => { setMode(health.mode); setTemplates(ts); setFlows(fs); setDocs(ds); setRecords(rs); if (ts[0]) load(ts[0], false); })
+      .then(([health, ts, fs, ds, rs, tg]) => { setMode(health.mode); setTemplates(ts); setFlows(fs); setDocs(ds); setRecords(rs); setTgBots(tg.bots || []); if (ts[0]) load(ts[0], false); })
       .catch(e => { setMode('offline'); setError(e.message); });
   }, [backendUrl]);
   useEffect(() => { document.querySelectorAll('.library, .inspector').forEach(el => { if (busy) el.setAttribute('inert', ''); else el.removeAttribute('inert'); }); }, [busy]);
@@ -183,6 +228,10 @@ function App() {
     setMessage(flow.message || '');
     setRun(null);
     setChatHistory([]);
+    setSimPin('');
+    setSimPendingMsg('');
+    setSimPinInput('');
+    setTgStatus('');
     setNotice('');
     setError('');
   }
@@ -227,7 +276,7 @@ function App() {
     });
   }
 
-  async function execute(confirm = false, overrideMessage?: string) {
+  async function execute(confirm = false, overrideMessage?: string, overridePin?: string) {
     const activeMessage = confirm ? (overrideMessage || lastSubmittedMessage || message) : (overrideMessage ?? message);
     if (!confirm && !activeMessage.trim()) {
       setError('Escribe un mensaje para enviar al flujo.');
@@ -246,11 +295,12 @@ function App() {
         content: entry.text,
       }));
 
-    if (!confirm) {
+    if (!confirm && overridePin === undefined) {
       setLastSubmittedMessage(activeMessage);
       setChatHistory(prev => [...prev, { id: crypto.randomUUID(), sender: 'user', text: activeMessage, time: nowTime() }]);
       setMessage('');
     }
+    const effectivePin = overridePin !== undefined ? overridePin : simPin;
     try {
       const result = await api<Run>('/run', json({
         nodes,
@@ -259,9 +309,20 @@ function App() {
         run_id: confirm && run ? run.run_id : crypto.randomUUID(),
         confirm,
         history: historyPayload,
+        sender_phone: activeSimPhone,
+        sender_pin: effectivePin,
+        sender_channel: 'simulator',
+        sender_verified: true,
       }), backendUrl);
       setRun(result);
       if (result.error) setError(result.error);
+      if (result.status === 'awaiting_verification') {
+        setSimPendingMsg(activeMessage);
+      } else if (overridePin !== undefined && result.status !== 'access_denied') {
+        setSimPin(overridePin);
+        setSimPendingMsg('');
+        setSimPinInput('');
+      }
       if (confirm && result.status === 'completed') {
         await refreshRecords();
         if (result.preview) {
@@ -291,7 +352,7 @@ function App() {
           sender: 'bot',
           text: botText,
           time: nowTime(),
-          isError: result.status === 'error',
+          isError: result.status === 'error' || result.status === 'access_denied',
           run: result,
           isQuote: isQuoteFlow,
           animate: true,
@@ -307,24 +368,70 @@ function App() {
     }
   }
 
-  async function verifyTelegramBot(token: string) {
-    const clean = token.trim();
+  async function activateTelegramFlow(tokenOverride?: string) {
+    const msgNode = nodes.find(n => n.type === 'message');
+    const clean = (tokenOverride ?? String(msgNode?.data.config?.telegram_token ?? '')).trim();
+    const autoConfirm = msgNode?.data.config?.telegram_auto_confirm !== false;
     if (!clean) { setError('Pega primero el token de tu bot de Telegram.'); return; }
-    setBusy(true); setError(''); setTgStatus('Verificando…');
+    setBusy(true); setError(''); setTgStatus('Verificando y activando…');
     try {
       let username = '';
       if (backendUrl || !demo) {
-        const res = await api<{ ok: boolean; bot: { username?: string; first_name?: string } }>('/telegram/verify', json({ token: clean }), backendUrl);
+        const res = await api<{ ok: boolean; workflow_id: string; bot: { username?: string; first_name?: string }; nodes: FlowNode[] }>(
+          '/telegram/activate',
+          json({
+            workflow_id: flowId || crypto.randomUUID(),
+            name,
+            nodes,
+            edges,
+            token: clean,
+            auto_confirm: autoConfirm,
+          }),
+          backendUrl,
+        );
         username = res.bot?.username || res.bot?.first_name || 'Bot';
+        setFlowId(res.workflow_id);
+        setNodes(res.nodes);
       } else {
         const resp = await fetch(`https://api.telegram.org/bot${clean}/getMe`);
         const data = await resp.json() as { ok: boolean; description?: string; result?: { username?: string; first_name?: string } };
         if (!data.ok || !data.result) throw new Error(data.description || 'Token de Telegram no válido.');
         username = data.result.username || data.result.first_name || 'Bot';
+        try { await fetch(`https://api.telegram.org/bot${clean}/deleteWebhook`, { method: 'POST' }); } catch { /* ignore */ }
+        const wid = flowId || crypto.randomUUID();
+        const updatedNodes = nodes.map(n =>
+          n.type === 'message'
+            ? {
+                ...n,
+                data: {
+                  ...n.data,
+                  config: {
+                    ...n.data.config,
+                    channel: 'telegram',
+                    telegram_token: clean,
+                    telegram_bot_username: username,
+                    telegram_active: true,
+                    telegram_auto_confirm: autoConfirm,
+                  },
+                },
+              }
+            : n,
+        );
+        await api('/telegram/activate', json({
+          workflow_id: wid,
+          name,
+          nodes: updatedNodes,
+          edges,
+          token: clean,
+          auto_confirm: autoConfirm,
+        }), backendUrl);
+        setFlowId(wid);
+        setNodes(updatedNodes);
       }
-      updateConfig('telegram_bot_username', username);
-      setTgStatus(`Conectado a @${username}`);
-      setNotice(`Bot de Telegram verificado: @${username}`);
+      await refreshFlows();
+      await refreshTgStatus();
+      setTgStatus(`Activo en @${username}`);
+      setNotice(`Flujo guardado y activo en Telegram (@${username}).`);
     } catch (e) {
       setTgStatus('');
       setError((e as Error).message);
@@ -333,72 +440,288 @@ function App() {
     }
   }
 
+  async function deactivateTelegramFlow() {
+    setBusy(true); setError('');
+    try {
+      const wid = flowId;
+      if (wid) {
+        await api('/telegram/deactivate', json({ workflow_id: wid }), backendUrl);
+      }
+      setNodes(ns => ns.map(n =>
+        n.type === 'message'
+          ? { ...n, data: { ...n.data, config: { ...n.data.config, telegram_active: false } } }
+          : n,
+      ));
+      await refreshFlows();
+      await refreshTgStatus();
+      setTgStatus('Inactivo');
+      setNotice('Flujo desactivado en Telegram.');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Backend mode: mirror active Telegram bot status & events for current workflow
+  const hasAnyActiveBackendBot = tgBots.some(b => b.active === 1);
   useEffect(() => {
-    const msgNode = nodes.find(n => n.type === 'message');
-    const tgToken = String(msgNode?.data.config?.telegram_token ?? '').trim();
-    const autoConfirm = msgNode?.data.config?.telegram_auto_confirm !== false;
-    if (!tgPolling || !tgToken) return;
+    if (!backendUrl && demo) return;
+    if (!hasAnyActiveBackendBot) return;
+    let cancelled = false;
+    const sync = async () => {
+      const st = await refreshTgStatus();
+      if (!st || cancelled) return;
+      const fresh = (st.recent_events || []).filter(ev => (!flowId || ev.workflow_id === flowId) && !seenTgEventsRef.current.has(ev.id));
+      if (fresh.length) {
+        fresh.forEach(ev => seenTgEventsRef.current.add(ev.id));
+        await refreshRecords();
+        setChatHistory(prev => [
+          ...prev,
+          ...fresh.flatMap(p => ([
+            { id: crypto.randomUUID(), sender: 'user' as const, text: `[Telegram @${p.from_user}]: ${p.text}`, time: nowTime() },
+            { id: crypto.randomUUID(), sender: 'bot' as const, text: p.reply, time: nowTime(), run: p.run, animate: true },
+          ])),
+        ]);
+      }
+    };
+    const timer = window.setInterval(() => { void sync(); }, 4000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [backendUrl, hasAnyActiveBackendBot, flowId, refreshTgStatus]);
+
+  // Showcase mode: persistent multi-workflow Telegram polling across all active saved flows
+  useEffect(() => {
+    if (backendUrl || !demo) return;
+    type ActiveTarget = { workflow_id: string; name: string; nodes: FlowNode[]; edges: FlowEdge[]; token: string; autoConfirm: boolean };
+    const byToken = new Map<string, ActiveTarget>();
+    const addTarget = (wfId: string, wfName: string, wfNodes: FlowNode[], wfEdges: FlowEdge[]) => {
+      const msg = wfNodes.find(n => n.type === 'message');
+      const cfg = msg?.data.config ?? {};
+      const token = String(cfg.telegram_token ?? '').trim();
+      const active = Boolean(cfg.telegram_active && token);
+      if (active && token) {
+        byToken.set(token, {
+          workflow_id: wfId,
+          name: wfName,
+          nodes: wfNodes,
+          edges: wfEdges,
+          token,
+          autoConfirm: cfg.telegram_auto_confirm !== false,
+        });
+      }
+    };
+    for (const f of flows) addTarget(f.id, f.name, f.nodes, f.edges);
+    if (flowId) addTarget(flowId, name, nodes, edges);
+    const targets = Array.from(byToken.values());
+    if (!targets.length) return;
 
     let cancelled = false;
-    const pollOnce = async () => {
-      try {
-        if (backendUrl || !demo) {
-          const res = await api<{ processed: { update_id: number; from_user: string; text: string; reply: string; run: Run }[]; next_offset: number }>(
-            '/telegram/poll',
-            json({ token: tgToken, offset: tgOffsetRef.current, nodes, edges, auto_confirm: autoConfirm }),
-            backendUrl,
-          );
-          if (cancelled) return;
-          tgOffsetRef.current = res.next_offset;
-          if (res.processed.length) {
-            await refreshRecords();
-            setChatHistory(prev => [
-              ...prev,
-              ...res.processed.flatMap(p => ([
-                { id: crypto.randomUUID(), sender: 'user' as const, text: `[Telegram @${p.from_user}]: ${p.text}`, time: nowTime() },
-                { id: crypto.randomUUID(), sender: 'bot' as const, text: p.reply, time: nowTime(), run: p.run, animate: true },
-              ])),
-            ]);
-          }
-        } else {
-          const resp = await fetch(`https://api.telegram.org/bot${tgToken}/getUpdates?offset=${tgOffsetRef.current}&timeout=1`);
-          const data = await resp.json() as { ok: boolean; result?: { update_id: number; message?: { text?: string; chat?: { id: number }; from?: { username?: string; first_name?: string } } }[] };
-          if (!data.ok || !Array.isArray(data.result) || cancelled) return;
+    const readMap = <T,>(k: string): Record<string, T> => {
+      try { const raw = window.localStorage.getItem(k); return raw ? (JSON.parse(raw) as Record<string, T>) : {}; } catch { return {}; }
+    };
+    const writeMap = (k: string, val: unknown) => {
+      try { window.localStorage.setItem(k, JSON.stringify(val)); } catch { /* ignore */ }
+    };
+    const sendTg = (token: string, chatId: number, text: string, replyMarkup?: Record<string, unknown>) =>
+      fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: chatId, text, ...(replyMarkup ? { reply_markup: replyMarkup } : {}) }),
+      });
+
+    const pollAll = async () => {
+      const offsets = readMap<number>(TG_OFFSETS_KEY);
+      const contacts = readMap<{ phone: string; pinVerified: boolean; pendingMessage: string }>(TG_CONTACTS_KEY);
+
+      for (const target of targets) {
+        if (cancelled) return;
+        const offset = offsets[target.token] ?? 0;
+        try {
+          const resp = await fetch(`https://api.telegram.org/bot${target.token}/getUpdates?offset=${offset}&timeout=1`);
+          const data = await resp.json() as {
+            ok: boolean;
+            result?: {
+              update_id: number;
+              message?: {
+                text?: string;
+                chat?: { id: number };
+                from?: { id?: number; username?: string; first_name?: string };
+                contact?: { phone_number?: string; user_id?: number };
+              };
+            }[];
+          };
+          if (!data.ok || !Array.isArray(data.result) || cancelled) continue;
+
           for (const u of data.result) {
-            if (u.update_id >= tgOffsetRef.current) tgOffsetRef.current = u.update_id + 1;
-            const text = String(u.message?.text ?? '').trim();
-            const chatId = u.message?.chat?.id;
-            if (!text || chatId === undefined) continue;
-            const fromUser = u.message?.from?.username || u.message?.from?.first_name || 'Usuario';
-            const rid = `tg-${u.update_id}`;
-            let runRes = await api<Run>('/run', json({ nodes, edges, message: text, run_id: rid, confirm: false, history: [] }), backendUrl);
-            if (runRes.status === 'awaiting_confirmation' && autoConfirm) {
-              runRes = await api<Run>('/run', json({ nodes, edges, message: text, run_id: rid, confirm: true, history: [] }), backendUrl);
+            if (u.update_id >= (offsets[target.token] ?? 0)) {
+              offsets[target.token] = u.update_id + 1;
+              writeMap(TG_OFFSETS_KEY, offsets);
             }
-            const replyText = runRes.reply || runRes.error || 'Flujo ejecutado.';
-            await fetch(`https://api.telegram.org/bot${tgToken}/sendMessage`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ chat_id: chatId, text: replyText }),
-            });
+            const msg = u.message;
+            const chatId = msg?.chat?.id;
+            if (chatId === undefined) continue;
+            const text = String(msg?.text ?? '').trim();
+            const contact = msg?.contact;
+            if (!text && !contact) continue;
+            const fromId = msg?.from?.id !== undefined ? String(msg.from.id) : '';
+            const fromUser = msg?.from?.username || msg?.from?.first_name || 'Usuario';
+            const msgNode = target.nodes.find(n => n.type === 'message');
+            const ac = normalizeAccessControl(msgNode?.data.config?.access_control);
+            const contactKey = `${target.workflow_id}:${chatId}`;
+            const rid = `tg-${u.update_id}`;
+
+            const runTarget = async (msgText: string, phone = '', pin = ''): Promise<Run> => {
+              let r = await api<Run>('/run', json({
+                nodes: target.nodes,
+                edges: target.edges,
+                message: msgText,
+                run_id: rid,
+                confirm: false,
+                history: [],
+                sender_phone: phone,
+                sender_pin: pin,
+                sender_channel: 'telegram',
+                sender_verified: true,
+              }), backendUrl);
+              if (r.status === 'awaiting_confirmation' && target.autoConfirm) {
+                r = await api<Run>('/run', json({
+                  nodes: target.nodes,
+                  edges: target.edges,
+                  message: msgText,
+                  run_id: rid,
+                  confirm: true,
+                  history: [],
+                  sender_phone: phone,
+                  sender_pin: pin,
+                  sender_channel: 'telegram',
+                  sender_verified: true,
+                }), backendUrl);
+              }
+              return r;
+            };
+
+            let userLabel = text;
+            let replyText = '';
+            let runRes: Run;
+
+            if (!ac.enabled) {
+              runRes = await runTarget(text);
+              replyText = runRes.reply || runRes.error || 'Flujo ejecutado.';
+              await sendTg(target.token, chatId, replyText);
+            } else if (['/salir', '/cerrar', '/logout'].includes(text.toLowerCase())) {
+              delete contacts[contactKey];
+              writeMap(TG_CONTACTS_KEY, contacts);
+              replyText = 'Sesión cerrada. Cuando vuelvas a escribir deberás verificar tu número de teléfono nuevamente.';
+              await sendTg(target.token, chatId, replyText, { remove_keyboard: true });
+              runRes = { run_id: rid, status: 'completed', mode: 'showcase', steps: [], reply: replyText };
+            } else if (contact) {
+              const contactUid = contact.user_id !== undefined ? String(contact.user_id) : '';
+              if (fromId && contactUid !== fromId) {
+                userLabel = '[Contacto rechazado]';
+                replyText = 'Por seguridad debes compartir tu propio número de teléfono usando el botón de Telegram.';
+                await sendTg(target.token, chatId, replyText, { remove_keyboard: true });
+                runRes = { run_id: rid, status: 'access_denied', mode: 'showcase', steps: [], reply: replyText };
+              } else {
+                const phone = String(contact.phone_number ?? '').trim();
+                userLabel = `[Teléfono: ${phone}]`;
+                const prevPending = contacts[contactKey]?.pendingMessage || '';
+                contacts[contactKey] = { phone, pinVerified: false, pendingMessage: prevPending };
+                writeMap(TG_CONTACTS_KEY, contacts);
+                const access = resolveAccess(ac, phone, '');
+                if (access.awaiting_verification) {
+                  replyText = `📱 Número verificado (${phone}).\n${access.denied_message}`;
+                  await sendTg(target.token, chatId, replyText, { remove_keyboard: true });
+                  runRes = { run_id: rid, status: 'awaiting_verification', mode: 'showcase', steps: [], reply: replyText };
+                } else if (!access.allowed) {
+                  replyText = access.denied_message;
+                  await sendTg(target.token, chatId, replyText, { remove_keyboard: true });
+                  runRes = { run_id: rid, status: 'access_denied', mode: 'showcase', steps: [], reply: replyText };
+                } else {
+                  const roleName = access.role?.name || 'Autorizado';
+                  if (prevPending) {
+                    contacts[contactKey] = { phone, pinVerified: false, pendingMessage: '' };
+                    writeMap(TG_CONTACTS_KEY, contacts);
+                    runRes = await runTarget(prevPending, phone, '');
+                    replyText = `✅ Verificado (Rol: ${roleName}).\n\n${runRes.reply || runRes.error || 'Flujo ejecutado.'}`;
+                  } else {
+                    replyText = `✅ Teléfono verificado. Acceso activo con rol: ${roleName}. Ya puedes escribir tu consulta.`;
+                    runRes = { run_id: rid, status: 'completed', mode: 'showcase', steps: [], reply: replyText };
+                  }
+                  await sendTg(target.token, chatId, replyText, { remove_keyboard: true });
+                }
+              }
+            } else {
+              const saved = contacts[contactKey];
+              if (!saved || !saved.phone) {
+                contacts[contactKey] = { phone: '', pinVerified: false, pendingMessage: text === '/start' ? '' : text };
+                writeMap(TG_CONTACTS_KEY, contacts);
+                replyText = 'Para continuar, verifica tu número de teléfono tocando el botón de abajo.';
+                await sendTg(target.token, chatId, replyText, {
+                  keyboard: [[{ text: '📱 Compartir mi número de teléfono', request_contact: true }]],
+                  resize_keyboard: true,
+                  one_time_keyboard: true,
+                });
+                runRes = { run_id: rid, status: 'awaiting_verification', mode: 'showcase', steps: [], reply: replyText };
+              } else {
+                const accessNoPin = resolveAccess(ac, saved.phone, '');
+                const roleObj = accessNoPin.role;
+                let activePin = '';
+                if (roleObj && roleObj.require_pin && roleObj.pin.trim() && !saved.pinVerified) {
+                  if (text === roleObj.pin.trim()) {
+                    const prevPending = saved.pendingMessage || '';
+                    contacts[contactKey] = { phone: saved.phone, pinVerified: true, pendingMessage: '' };
+                    writeMap(TG_CONTACTS_KEY, contacts);
+                    if (prevPending) {
+                      runRes = await runTarget(prevPending, saved.phone, roleObj.pin.trim());
+                      replyText = `✅ Verificación en 2 pasos completada (Rol: ${roleObj.name}).\n\n${runRes.reply || runRes.error || 'Flujo ejecutado.'}`;
+                    } else {
+                      replyText = `✅ Verificación en 2 pasos completada (Rol: ${roleObj.name}). Ya puedes enviar tu consulta.`;
+                      runRes = { run_id: rid, status: 'completed', mode: 'showcase', steps: [], reply: replyText };
+                    }
+                    await sendTg(target.token, chatId, replyText);
+                  } else {
+                    if (text !== '/start' && !saved.pendingMessage) {
+                      contacts[contactKey] = { ...saved, pendingMessage: text };
+                      writeMap(TG_CONTACTS_KEY, contacts);
+                    }
+                    replyText = accessNoPin.denied_message;
+                    await sendTg(target.token, chatId, replyText);
+                    runRes = { run_id: rid, status: 'awaiting_verification', mode: 'showcase', steps: [], reply: replyText };
+                  }
+                } else {
+                  if (roleObj && roleObj.require_pin) activePin = roleObj.pin.trim();
+                  if (text === '/start') {
+                    replyText = `Sesión activa con tu número ${saved.phone} (Rol: ${roleObj?.name || 'Visitante'}). Envía tu consulta o escribe /salir para cerrar sesión.`;
+                    runRes = { run_id: rid, status: 'completed', mode: 'showcase', steps: [], reply: replyText };
+                  } else {
+                    runRes = await runTarget(text, saved.phone, activePin);
+                    replyText = runRes.reply || runRes.error || 'Flujo ejecutado.';
+                  }
+                  await sendTg(target.token, chatId, replyText);
+                }
+              }
+            }
+
             if (cancelled) return;
             await refreshRecords();
-            setChatHistory(prev => [
-              ...prev,
-              { id: crypto.randomUUID(), sender: 'user', text: `[Telegram @${fromUser}]: ${text}`, time: nowTime() },
-              { id: crypto.randomUUID(), sender: 'bot', text: replyText, time: nowTime(), run: runRes, animate: true },
-            ]);
+            if (!flowId || target.workflow_id === flowId) {
+              setChatHistory(prev => [
+                ...prev,
+                { id: crypto.randomUUID(), sender: 'user', text: `[Telegram @${fromUser}]: ${userLabel}`, time: nowTime() },
+                { id: crypto.randomUUID(), sender: 'bot', text: replyText, time: nowTime(), run: runRes, animate: true },
+              ]);
+            }
           }
+        } catch {
+          // Keep polling silently on transient network hiccups.
         }
-      } catch {
-        // Keep polling silently on transient network hiccups.
       }
     };
 
-    void pollOnce();
-    const timer = window.setInterval(() => { void pollOnce(); }, 3000);
+    void pollAll();
+    const timer = window.setInterval(() => { void pollAll(); }, 3000);
     return () => { cancelled = true; window.clearInterval(timer); };
-  }, [tgPolling, nodes, edges, backendUrl]);
+  }, [flows, flowId, name, nodes, edges, backendUrl]);
 
   async function upload(file?: File) {
     if (!file) return;
@@ -616,7 +939,7 @@ function App() {
           </div>
           <div className="toolbar-actions">
             <label className="select-wrap"><span className="sr-only">Elegir una plantilla</span><select disabled={busy} value="" onChange={e=>{const f=templates.find(t=>t.id===e.target.value); if(f) load(f,false);}}><option value="">Plantillas</option>{templates.map(t=><option key={t.id} value={t.id}>{displayLabel(t.name)}</option>)}</select><ChevronDown size={15}/></label>
-            <label className="select-wrap"><span className="sr-only">Abrir flujo guardado</span><select disabled={busy} value="" onChange={e=>{const f=flows.find(t=>t.id===e.target.value); if(f) load(f,true);}}><option value="">Guardados ({flows.length})</option>{flows.map(f=><option key={f.id} value={f.id}>{displayLabel(f.name)}</option>)}</select><ChevronDown size={15}/></label>
+            <label className="select-wrap"><span className="sr-only">Abrir flujo guardado</span><select disabled={busy} value="" onChange={e=>{const f=flows.find(t=>t.id===e.target.value); if(f) load(f,true);}}><option value="">Guardados ({flows.length})</option>{flows.map(f=>{const isTgActive = tgBots.some(b => b.workflow_id === f.id && b.active === 1) || Boolean(f.nodes.find(n => n.type === 'message')?.data.config?.telegram_active); return <option key={f.id} value={f.id}>{isTgActive ? '🟢 [TG] ' : ''}{displayLabel(f.name)}</option>;})}</select><ChevronDown size={15}/></label>
             <button className="button secondary" onClick={save} disabled={busy || !nodes.length}><Save size={16}/> Guardar</button>
             <button className="button primary" onClick={()=>execute()} disabled={busy || !nodes.length || !message.trim()}><Play size={15} fill="currentColor"/> {running ? 'Ejecutando…' : 'Probar'}</button>
           </div>
@@ -659,9 +982,37 @@ function App() {
                   ))}
                 </div>
                 {chatHistory.length > 0 && (
-                  <button className="wa-clear" onClick={() => setChatHistory([])} title="Limpiar chat">Limpiar</button>
+                  <button className="wa-clear" onClick={() => { setChatHistory([]); setSimPin(''); setSimPendingMsg(''); setSimPinInput(''); }} title="Limpiar chat">Limpiar</button>
                 )}
               </div>
+
+              {accessConfig.enabled && (
+                <div className="wa-identity-bar">
+                  <span className="wa-identity-label"><Shield size={13}/> Simular usuario:</span>
+                  <select
+                    aria-label="Usuario simulado"
+                    value={simIdentity}
+                    onChange={e => { setSimIdentity(e.target.value); setSimPin(''); setSimPendingMsg(''); setSimPinInput(''); }}
+                  >
+                    <option value="unregistered">Número no registrado</option>
+                    {accessConfig.users.map(u => {
+                      const roleName = accessConfig.roles.find(r => r.id === u.role_id)?.name || u.role_id;
+                      return <option key={u.id} value={u.id}>{u.name || 'Usuario'} · {roleName} ({u.phone || 'sin tel.'})</option>;
+                    })}
+                    <option value="custom">Otro número…</option>
+                  </select>
+                  {simIdentity === 'custom' && (
+                    <input
+                      type="text"
+                      className="wa-identity-phone"
+                      value={simCustomPhone}
+                      onChange={e => { setSimCustomPhone(e.target.value); setSimPin(''); setSimPendingMsg(''); }}
+                      placeholder="+52 55 1234 5678"
+                    />
+                  )}
+                  {simPin && <span className="wa-pin-ok">PIN verificado</span>}
+                </div>
+              )}
 
               <div className="wa-messages" ref={chatScrollRef}>
                 {!chatHistory.length ? (
@@ -705,9 +1056,38 @@ function App() {
                             ))}
                           </div>
                         )}
-                        {item.sender === 'bot' && item.run && !item.isError && (
+                        {item.run?.status === 'awaiting_verification' && run?.run_id === item.run.run_id && (
+                          <form
+                            className="wa-pin-form"
+                            onSubmit={e => {
+                              e.preventDefault();
+                              if (!simPinInput.trim()) return;
+                              void execute(false, simPendingMsg || lastSubmittedMessage || 'Hola', simPinInput.trim());
+                            }}
+                          >
+                            <input
+                              type="password"
+                              value={simPinInput}
+                              onChange={e => setSimPinInput(e.target.value)}
+                              placeholder="Ingresa tu PIN de acceso"
+                              aria-label="PIN de verificación"
+                            />
+                            <button type="submit" className="button primary" disabled={busy || !simPinInput.trim()}>Verificar PIN</button>
+                          </form>
+                        )}
+                        {item.sender === 'bot' && item.run && (
                           <div className="wa-badges">
-                            {item.run.used_llm && <span className="wa-llm-badge"><Sparkles size={10}/> OpenRouter</span>}
+                            {item.run.access?.enabled && (
+                              <span className={`wa-role-badge ${item.run.access.allowed ? 'ok' : 'deny'}`}>
+                                {item.run.access.allowed ? <Shield size={10}/> : <Lock size={10}/>}
+                                {item.run.access.allowed
+                                  ? `Rol: ${item.run.access.role_name || 'Autorizado'}`
+                                  : item.run.status === 'awaiting_verification'
+                                    ? 'Verificación 2 pasos'
+                                    : 'Acceso restringido'}
+                              </span>
+                            )}
+                            {!item.isError && item.run.used_llm && <span className="wa-llm-badge"><Sparkles size={10}/> OpenRouter</span>}
                             {item.run.export_file && (
                               <button
                                 type="button"
@@ -960,10 +1340,11 @@ function App() {
               inspectDoc={inspectDoc}
               removeDoc={removeDoc}
               busy={busy}
-              tgPolling={tgPolling}
-              setTgPolling={setTgPolling}
+              isTgActive={Boolean(tgBots.some(b => b.workflow_id === flowId && b.active === 1) || current.data.config?.telegram_active)}
               tgStatus={tgStatus}
-              verifyTelegramBot={verifyTelegramBot}
+              isShowcase={Boolean(!backendUrl && demo)}
+              activateTelegramFlow={activateTelegramFlow}
+              deactivateTelegramFlow={deactivateTelegramFlow}
             />
             <button className="delete-button" onClick={()=>{setNodes(ns=>ns.filter(n=>n.id!==selected));setEdges(es=>es.filter(e=>e.source!==selected&&e.target!==selected));setSelected('');setRun(null);}}><Trash2 size={15}/> Eliminar nodo</button>
           </div>
@@ -975,7 +1356,7 @@ function App() {
   </div>;
 }
 
-function Settings({node, docs, records, nodes, update, upload, inspectDoc, removeDoc, busy, tgPolling, setTgPolling, tgStatus, verifyTelegramBot}: {node:FlowNode; docs:Doc[]; records:RecordItem[]; nodes:FlowNode[]; update:(k:string,v:unknown)=>void; upload:(f?:File)=>void; inspectDoc:(id:string)=>void; removeDoc:(id:string)=>void; busy:boolean; tgPolling:boolean; setTgPolling:React.Dispatch<React.SetStateAction<boolean>>; tgStatus:string; verifyTelegramBot:(t:string)=>void}) {
+function Settings({node, docs, records, nodes, update, upload, inspectDoc, removeDoc, busy, isTgActive, tgStatus, isShowcase, activateTelegramFlow, deactivateTelegramFlow}: {node:FlowNode; docs:Doc[]; records:RecordItem[]; nodes:FlowNode[]; update:(k:string,v:unknown)=>void; upload:(f?:File)=>void; inspectDoc:(id:string)=>void; removeDoc:(id:string)=>void; busy:boolean; isTgActive:boolean; tgStatus:string; isShowcase:boolean; activateTelegramFlow:(t?:string)=>void; deactivateTelegramFlow:()=>void}) {
   const c: Config = node.data.config; const value = (k:string) => String(c[k] ?? '');
   const knownCollections = [...new Set(['expenses', ...records.map(r => r.collection || 'expenses'), ...nodes.filter(n => n.type === 'register' || n.type === 'query').map(n => String(n.data.config?.collection || 'expenses')).filter(col => col && col !== 'all')])];
 
@@ -989,32 +1370,316 @@ function Settings({node, docs, records, nodes, update, upload, inspectDoc, remov
   if (node.type === 'message') {
     const token = value('telegram_token');
     const botUsername = value('telegram_bot_username');
+    const channel = (c.channel === 'telegram' || (c.channel !== 'simulator' && Boolean(token.trim()))) ? 'telegram' : 'simulator';
+    const ac: AccessControlConfig = normalizeAccessControl(c.access_control);
+    const updateAccess = (next: AccessControlConfig) => update('access_control', next);
+    const updateRole = (roleId: string, patch: Partial<AccessRole>) => {
+      updateAccess({
+        ...ac,
+        roles: ac.roles.map(r => r.id === roleId ? { ...r, ...patch } : r),
+      });
+    };
+    const toggleRoleDoc = (role: AccessRole, docId: string) => {
+      const exists = role.allowed_document_ids.includes(docId);
+      const nextDocs = exists
+        ? role.allowed_document_ids.filter(d => d !== docId)
+        : [...role.allowed_document_ids, docId];
+      updateRole(role.id, { allowed_document_ids: nextDocs });
+    };
+    const addRole = () => {
+      const id = `rol-${crypto.randomUUID().slice(0, 6)}`;
+      updateAccess({
+        ...ac,
+        roles: [
+          ...ac.roles,
+          {
+            id,
+            name: `Rol ${ac.roles.length + 1}`,
+            allow_knowledge: true,
+            allow_write: false,
+            allow_reports: false,
+            allowed_document_ids: [],
+            allowed_collections: [],
+            blocked_topics: '',
+            require_pin: false,
+            pin: '',
+          },
+        ],
+      });
+    };
+    const removeRole = (roleId: string) => {
+      if (ac.roles.length <= 1) return;
+      const nextRoles = ac.roles.filter(r => r.id !== roleId);
+      const fallbackRoleId = nextRoles[0].id;
+      updateAccess({
+        ...ac,
+        roles: nextRoles,
+        guest_role_id: ac.guest_role_id === roleId ? fallbackRoleId : ac.guest_role_id,
+        users: ac.users.map(u => u.role_id === roleId ? { ...u, role_id: fallbackRoleId } : u),
+      });
+    };
+    const addUser = () => {
+      updateAccess({
+        ...ac,
+        users: [
+          ...ac.users,
+          { id: `usr-${crypto.randomUUID().slice(0, 6)}`, name: '', phone: '', role_id: ac.roles[0]?.id || 'cliente' },
+        ],
+      });
+    };
+    const updateUser = (userId: string, patch: Partial<AccessUser>) => {
+      updateAccess({
+        ...ac,
+        users: ac.users.map(u => u.id === userId ? { ...u, ...patch } : u),
+      });
+    };
+    const removeUser = (userId: string) => {
+      updateAccess({ ...ac, users: ac.users.filter(u => u.id !== userId) });
+    };
+
     return <>
-      <div className="hint"><strong>Simulador + Telegram</strong><p>Cada mensaje enviado en el chat o recibido desde tu bot de Telegram inicia el flujo aquí.</p></div>
-      <label>Token del Bot de Telegram (@BotFather)
-        <input type="password" value={token} onChange={e=>update('telegram_token',e.target.value)} placeholder="123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11"/>
-      </label>
-      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-        <button type="button" className="button secondary" disabled={busy || !token.trim()} onClick={() => verifyTelegramBot(token)}>Verificar Bot</button>
-        <button
-          type="button"
-          className={`button ${tgPolling ? 'primary' : 'secondary'}`}
-          disabled={!token.trim()}
-          onClick={() => setTgPolling(p => !p)}
-        >
-          {tgPolling ? 'Detener escucha Telegram' : 'Escuchar Telegram en vivo'}
-        </button>
-      </div>
-      {(botUsername || tgStatus) && (
-        <div className="hint">
-          <strong>{tgStatus || `Bot vinculado: @${botUsername}`}</strong>
-          <p>{tgPolling ? 'Escuchando mensajes cada 3 s y respondiendo en vivo al bot y al simulador.' : 'Pulsa "Escuchar Telegram en vivo" para recibir mensajes reales de Telegram aquí.'}</p>
+      <div className="channel-box">
+        <span className="section-kicker">CANAL DE RECEPCIÓN</span>
+        <div className="channel-tabs" role="group" aria-label="Canal de recepción">
+          <button
+            type="button"
+            className={channel === 'simulator' ? 'active' : ''}
+            onClick={() => update('channel', 'simulator')}
+          >
+            <MessageCircle size={14}/> Simulador web
+          </button>
+          <button
+            type="button"
+            className={channel === 'telegram' ? 'active' : ''}
+            onClick={() => update('channel', 'telegram')}
+          >
+            <Send size={14}/> Telegram
+          </button>
         </div>
-      )}
-      <label style={{ flexDirection: 'row', alignItems: 'center', gap: '8px' }}>
-        <input type="checkbox" checked={c.telegram_auto_confirm !== false} onChange={e => update('telegram_auto_confirm', e.target.checked)}/>
-        <span>Confirmar registros automáticamente desde Telegram</span>
-      </label>
+
+        {channel === 'simulator' ? (
+          <div className="hint">
+            <strong>Simulador integrado</strong>
+            <p>Prueba este flujo directamente desde el chat de la izquierda. Cambia a Telegram cuando quieras conectarlo a un bot real.</p>
+          </div>
+        ) : (
+          <div className="tg-setup">
+            <label>Token del Bot (@BotFather)
+              <input
+                type="password"
+                value={token}
+                onChange={e => update('telegram_token', e.target.value)}
+                placeholder="123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11"
+              />
+              <span className="field-help">Al activar, Nodaly guarda el token con este flujo y lo mantiene activo en Telegram.</span>
+            </label>
+            <label className="check-inline">
+              <input
+                type="checkbox"
+                checked={c.telegram_auto_confirm !== false}
+                onChange={e => update('telegram_auto_confirm', e.target.checked)}
+              />
+              <span>Confirmar registros automáticamente desde Telegram</span>
+            </label>
+            <div className="tg-actions">
+              <button
+                type="button"
+                className="button primary"
+                disabled={busy || !token.trim()}
+                onClick={() => activateTelegramFlow(token)}
+              >
+                {isTgActive ? 'Actualizar en Telegram' : 'Guardar y activar en Telegram'}
+              </button>
+              {isTgActive && (
+                <button
+                  type="button"
+                  className="button secondary"
+                  disabled={busy}
+                  onClick={() => deactivateTelegramFlow()}
+                >
+                  Desactivar
+                </button>
+              )}
+            </div>
+            {(isTgActive || botUsername || tgStatus) && (
+              <div className={`tg-status-pill ${isTgActive ? 'is-live' : ''}`}>
+                <span className="live-dot"/>
+                <div>
+                  <strong>{tgStatus || (isTgActive ? `Activo en @${botUsername || 'bot'}` : `Vinculado: @${botUsername}`)}</strong>
+                  <small>{isTgActive ? (isShowcase ? 'Escuchando en vivo desde este navegador mientras la pestaña esté abierta.' : 'Activo en segundo plano en tu servidor local aunque cambies de flujo o cierres la pestaña.') : 'Pulsa Guardar y activar para encender este flujo en Telegram.'}</small>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="access-section">
+        <div className="access-head">
+          <span className="section-kicker"><Shield size={12}/> CONTROL DE ACCESO Y ROLES</span>
+          <label className="check-inline">
+            <input
+              type="checkbox"
+              checked={ac.enabled}
+              onChange={e => {
+                if (e.target.checked && !c.access_control) {
+                  updateAccess({ ...defaultAccessControl(), enabled: true });
+                } else {
+                  updateAccess({ ...ac, enabled: e.target.checked });
+                }
+              }}
+            />
+            <span>Restringir acceso por roles y teléfono</span>
+          </label>
+        </div>
+
+        {ac.enabled && (
+          <>
+            <label>Si escribe un número no registrado
+              <select
+                value={ac.unknown_policy}
+                onChange={e => updateAccess({ ...ac, unknown_policy: e.target.value === 'guest_role' ? 'guest_role' : 'deny' })}
+              >
+                <option value="deny">Bloquear acceso</option>
+                <option value="guest_role">Asignar rol limitado</option>
+              </select>
+            </label>
+
+            {ac.unknown_policy === 'deny' ? (
+              <label>Mensaje de acceso denegado
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  value={ac.denied_message}
+                  onChange={e => updateAccess({ ...ac, denied_message: e.target.value })}
+                />
+              </label>
+            ) : (
+              <label>Rol para usuarios no registrados
+                <select
+                  value={ac.guest_role_id}
+                  onChange={e => updateAccess({ ...ac, guest_role_id: e.target.value })}
+                >
+                  {ac.roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+                </select>
+              </label>
+            )}
+
+            <div className="subblock-head">
+              <strong>Roles ({ac.roles.length})</strong>
+              <button type="button" className="mini-btn" onClick={addRole}><Plus size={12}/> Agregar rol</button>
+            </div>
+            <div className="roles-list">
+              {ac.roles.map(role => (
+                <div key={role.id} className="role-card">
+                  <div className="role-card-top">
+                    <input
+                      type="text"
+                      value={role.name}
+                      maxLength={80}
+                      onChange={e => updateRole(role.id, { name: e.target.value })}
+                      aria-label="Nombre del rol"
+                    />
+                    {ac.roles.length > 1 && (
+                      <button type="button" className="icon-button" title="Eliminar rol" onClick={() => removeRole(role.id)}><Trash2 size={14}/></button>
+                    )}
+                  </div>
+                  <div className="role-perms">
+                    <label className="check-inline"><input type="checkbox" checked={role.allow_knowledge} onChange={e => updateRole(role.id, { allow_knowledge: e.target.checked })}/><span>Conocimiento</span></label>
+                    <label className="check-inline"><input type="checkbox" checked={role.allow_write} onChange={e => updateRole(role.id, { allow_write: e.target.checked })}/><span>Registrar</span></label>
+                    <label className="check-inline"><input type="checkbox" checked={role.allow_reports} onChange={e => updateRole(role.id, { allow_reports: e.target.checked })}/><span>Reportes</span></label>
+                  </div>
+                  {docs.length > 0 && (
+                    <div className="doc-scope">
+                      <small>Documentos autorizados ({role.allowed_document_ids.length ? `${role.allowed_document_ids.length} seleccionados` : 'todos'}):</small>
+                      <div className="doc-chips">
+                        {docs.map(d => {
+                          const checked = role.allowed_document_ids.includes(d.id);
+                          return (
+                            <label key={d.id} className={`doc-chip ${checked ? 'is-on' : ''}`}>
+                              <input type="checkbox" checked={checked} onChange={() => toggleRoleDoc(role, d.id)}/>
+                              <span>{d.name}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                  <label>Temas prohibidos (separados por coma)
+                    <input
+                      type="text"
+                      maxLength={500}
+                      value={role.blocked_topics}
+                      onChange={e => updateRole(role.id, { blocked_topics: e.target.value })}
+                      placeholder="salarios, nomina, claves"
+                    />
+                  </label>
+                  <div className="pin-row">
+                    <label className="check-inline">
+                      <input type="checkbox" checked={role.require_pin} onChange={e => updateRole(role.id, { require_pin: e.target.checked })}/>
+                      <span><Lock size={12}/> Pedir PIN (2 pasos)</span>
+                    </label>
+                    {role.require_pin && (
+                      <input
+                        type="password"
+                        className="pin-input"
+                        maxLength={32}
+                        value={role.pin}
+                        onChange={e => updateRole(role.id, { pin: e.target.value })}
+                        placeholder="PIN (ej. 4820)"
+                      />
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="subblock-head">
+              <strong><Phone size={12}/> Usuarios autorizados ({ac.users.length})</strong>
+              <button type="button" className="mini-btn" onClick={addUser}><Plus size={12}/> Agregar usuario</button>
+            </div>
+            <div className="users-list">
+              {ac.users.length === 0 ? (
+                <p className="field-help">Agrega teléfonos autorizados (ej. +52 55 1234 5678) y asígnales un rol.</p>
+              ) : (
+                ac.users.map(u => (
+                  <div key={u.id} className="user-row">
+                    <input
+                      type="text"
+                      value={u.name}
+                      maxLength={100}
+                      onChange={e => updateUser(u.id, { name: e.target.value })}
+                      placeholder="Nombre"
+                      aria-label="Nombre de usuario"
+                    />
+                    <input
+                      type="text"
+                      value={u.phone}
+                      maxLength={40}
+                      onChange={e => updateUser(u.id, { phone: e.target.value })}
+                      placeholder="+52 55 1234 5678"
+                      aria-label="Teléfono"
+                    />
+                    <select
+                      value={u.role_id}
+                      onChange={e => updateUser(u.id, { role_id: e.target.value })}
+                      aria-label="Rol del usuario"
+                    >
+                      {ac.roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+                    </select>
+                    <button type="button" className="icon-button" title="Quitar usuario" onClick={() => removeUser(u.id)}><Trash2 size={14}/></button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="hint">
+              <strong>Verificación automática en Telegram</strong>
+              <p>Al escribir por primera vez en Telegram, el bot pedirá tocar el botón nativo <em>"Compartir mi número de teléfono"</em> (anti-suplantación). Quien quiera cambiar de cuenta puede enviar <code>/salir</code>.</p>
+            </div>
+          </>
+        )}
+      </div>
     </>;
   }
 
