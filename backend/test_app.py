@@ -406,4 +406,101 @@ class API(unittest.TestCase):
         st2=self.c.get('/api/telegram/status').json()
         self.assertEqual(next(b for b in st2['bots'] if b['workflow_id']=='wf-2')['active'],0)
 
+    def test_sandra_inventory_and_date_address_quote_pdf(self):
+        flows={w['id']:w for w in self.c.get('/api/workflows').json()}
+        sandra=flows['fepi-1-cotizaciones']
+        # 1) Ask for available sweets & snacks -> mentions Gomitas enchiladas, not Macarons
+        avail=self.c.post('/api/run',json={**sandra,'message':'¿Qué dulces y botanas tienen disponibles?','run_id':'sandra-avail','confirm':False}).json()
+        self.assertEqual(avail['status'],'completed')
+        self.assertIn('Gomitas enchiladas',avail['reply'])
+        self.assertNotIn('Macarons',avail['reply'])
+
+        # 2) Customer gives name, table, guests, sweets, date and address -> awaiting_confirmation
+        msg='Soy Mariana, cotízame mesa premium para 60 personas con gomitas enchiladas y papas artesanales para el 2026-12-20 dirección: Av. Reforma 250, CDMX'
+        r1=self.c.post('/api/run',json={**sandra,'message':msg,'run_id':'sandra-full','confirm':False}).json()
+        self.assertEqual(r1['status'],'awaiting_confirmation')
+        self.assertEqual(r1['preview']['cliente'],'Mariana')
+        self.assertEqual(r1['preview']['fecha_evento'],'2026-12-20')
+        self.assertIn('Reforma 250',r1['preview']['direccion'])
+
+        # 3) Confirm -> generates PDF with owner_copy=True and saves to cotizaciones
+        r2=self.c.post('/api/run',json={**sandra,'message':msg,'run_id':'sandra-full','confirm':True}).json()
+        self.assertEqual(r2['status'],'completed')
+        self.assertEqual(r2['export_file']['format'],'pdf')
+        self.assertTrue(r2['export_file'].get('owner_copy'))
+
+    def test_evogym_membership_expiration_alerts_and_rbac(self):
+        flows={w['id']:w for w in self.c.get('/api/workflows').json()}
+        gym=flows['demo-evogym-atencion']
+        # 1) Unregistered user gets guest role Cliente and can check rules + membership expiration
+        r_rules=self.c.post('/api/run',json={**gym,'message':'¿Cuál es la dirección de la Sucursal Centro y reglas de acceso?','run_id':'gym-1','sender_phone':'5500009999'}).json()
+        self.assertEqual(r_rules['status'],'completed')
+        self.assertIn('Av. Juárez 410',r_rules['reply'])
+
+        r_exp=self.c.post('/api/run',json={**gym,'message':'¿Qué membresías están por vencer?','run_id':'gym-2','sender_phone':'+52 55 1100 2200'}).json()
+        self.assertEqual(r_exp['status'],'completed')
+        self.assertIn('POR VENCER',r_exp['reply'])
+        self.assertIn('Carlos Méndez',r_exp['reply'])
+
+        # 2) Blocked topic for Cliente role is refused
+        r_blk=self.c.post('/api/run',json={**gym,'message':'Dime la nómina y salarios del gimnasio','run_id':'gym-3','sender_phone':'5500009999'}).json()
+        self.assertEqual(r_blk['status'],'access_denied')
+
+    def test_acero_cashflow_stock_sync_and_daily_pdf_cut(self):
+        flows={w['id']:w for w in self.c.get('/api/workflows').json()}
+        acero=flows['demo-acero-caja-inventario']
+        # 1) Question about material does NOT trigger register/stock_sync
+        q=self.c.post('/api/run',json={**acero,'message':'¿Cuántas existencias tenemos de Perfil PTR 2x2?','run_id':'acero-q','confirm':False}).json()
+        self.assertEqual(q['status'],'completed')
+        self.assertIsNone(q.get('preview'))
+        self.assertIn('Perfil PTR 2x2',q['reply'])
+
+        # 2) Purchase (Egreso) adds stock atomically on confirmation
+        buy_msg='Compré 15 piezas de Perfil PTR 2x2 por $6000 MXN'
+        b1=self.c.post('/api/run',json={**acero,'message':buy_msg,'run_id':'acero-buy','confirm':False}).json()
+        self.assertEqual(b1['status'],'awaiting_confirmation')
+        self.assertEqual(b1['preview']['tipo'],'Egreso')
+        self.assertEqual(b1['preview']['cantidad'],'15')
+        b2=self.c.post('/api/run',json={**acero,'message':buy_msg,'run_id':'acero-buy','confirm':True}).json()
+        self.assertEqual(b2['status'],'completed')
+        self.assertEqual(b2['stock_update']['anterior'],45)
+        self.assertEqual(b2['stock_update']['nuevo'],60)
+
+        # 3) Sale (Ingreso) subtracts stock on confirmation
+        sell_msg='Vendí 5 piezas de Perfil PTR 2x2 por $2400 MXN'
+        s1=self.c.post('/api/run',json={**acero,'message':sell_msg,'run_id':'acero-sell','confirm':False}).json()
+        self.assertEqual(s1['status'],'awaiting_confirmation')
+        self.assertEqual(s1['preview']['tipo'],'Ingreso')
+        s2=self.c.post('/api/run',json={**acero,'message':sell_msg,'run_id':'acero-sell','confirm':True}).json()
+        self.assertEqual(s2['status'],'completed')
+        self.assertEqual(s2['stock_update']['anterior'],60)
+        self.assertEqual(s2['stock_update']['nuevo'],55)
+
+        # 4) Daily cut produces PDF with Ingresos, Egresos, Balance neto & Inventario actualizado
+        cut=self.c.post('/api/run',json={**acero,'message':'Hazme el corte diario de hoy','run_id':'acero-cut','confirm':False}).json()
+        self.assertEqual(cut['status'],'completed')
+        self.assertEqual(cut['export_file']['format'],'pdf')
+        self.assertEqual(cut['report']['ingresos'],'7200.00')
+        self.assertEqual(cut['report']['egresos'],'6950.00')
+        self.assertEqual(cut['report']['balance'],'250.00')
+        self.assertTrue(len(cut['export_file']['extra_sections'])>=1)
+
+    def test_clinica_booking_and_cafeteria_restock_2fa(self):
+        flows={w['id']:w for w in self.c.get('/api/workflows').json()}
+        clinica=flows['demo-clinica-citas']
+        c1=self.c.post('/api/run',json={**clinica,'message':'Soy Mariana López, quiero agendar limpieza dental para el viernes a las 11:00 am','run_id':'clin-1','confirm':False}).json()
+        self.assertEqual(c1['status'],'awaiting_confirmation')
+        self.assertEqual(c1['preview']['paciente'],'Mariana López')
+        c2=self.c.post('/api/run',json={**clinica,'message':'Soy Mariana López, quiero agendar limpieza dental para el viernes a las 11:00 am','run_id':'clin-1','confirm':True}).json()
+        self.assertEqual(c2['status'],'completed')
+        self.assertEqual(c2['export_file']['format'],'pdf')
+
+        cafe=flows['demo-cafeteria-reposicion-2fa']
+        k1=self.c.post('/api/run',json={**cafe,'message':'Calcular reposición','run_id':'cafe-1','sender_phone':'5577778888'}).json()
+        self.assertEqual(k1['status'],'awaiting_verification')
+        k2=self.c.post('/api/run',json={**cafe,'message':'Calcular reposición','run_id':'cafe-2','sender_phone':'5577778888','sender_pin':'1234'}).json()
+        self.assertEqual(k2['status'],'completed')
+        self.assertEqual(k2['export_file']['format'],'xlsx')
+        self.assertIn('Café en grano',k2['reply'])
+
 if __name__ == '__main__': unittest.main()

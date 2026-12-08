@@ -159,6 +159,159 @@ def db():
             template('fepi-2-gastos-obra','2. Control de Obra y Gastos (Julio)','Acumula gastos en tabla y genera el corte en Excel cuando lo pidas.',['message','agent','register','query','report','export','reply'],{'agent':{'mode':'extract','model':'openai/gpt-4o-mini','instructions':'Extrae fecha, concepto detallado, categoría (food, transport, supplies, utilities u other) e importe exacto de gastos de obra, materiales, fletes o viáticos.'},'register':{'collection':'expenses'},'query':{'collection':'expenses','period':'all','category':''},'report':{'amount_field':'amount','group_by':'category','title':'Corte de Obra y Gastos (Julio)'},'export':{'format':'xlsx','filename':'corte-obra-julio','title':'Corte de Obra y Gastos','trigger_mode':'on_cut'},'reply':{'template':''}},'Hoy gasté 850 en soldadura.'),
         ]
         c.executemany('INSERT OR REPLACE INTO workflows VALUES(?,?,?,?)',[(f['id'],f['name'],json.dumps(f['nodes']),json.dumps(f['edges'])) for f in fepi_v5])
+    if c.execute("INSERT OR IGNORE INTO metadata VALUES('seeded_fepi_v6')").rowcount:
+        today_d=date.today()
+        sandra_inv_pages=[
+            '[Hoja: Inventario]\n'
+            'Código: DUL-01 | Producto: Gomitas enchiladas | Categoría: Dulces | PrecioExtra: $0 (incluido en mesa) | Stock: 24 kg | Estado: Disponible\n'
+            'Código: DUL-02 | Producto: Picafresas y tamarindos | Categoría: Dulces | PrecioExtra: $0 (incluido en mesa) | Stock: 18 kg | Estado: Disponible\n'
+            'Código: DUL-03 | Producto: Chocolates artesanales | Categoría: Dulces | PrecioExtra: $0 (incluido en mesa) | Stock: 15 kg | Estado: Disponible\n'
+            'Código: DUL-04 | Producto: Mazapanes y paletas | Categoría: Dulces | PrecioExtra: $0 (incluido en mesa) | Stock: 20 kg | Estado: Disponible\n'
+            'Código: BOT-01 | Producto: Papas artesanales con chile y limón | Categoría: Botanas | PrecioExtra: $0 (incluido en mesa) | Stock: 30 bolsas | Estado: Disponible\n'
+            'Código: BOT-02 | Producto: Cacahuates japoneses y enchilados | Categoría: Botanas | PrecioExtra: $0 (incluido en mesa) | Stock: 22 kg | Estado: Disponible\n'
+            'Código: BOT-03 | Producto: Churritos de amaranto | Categoría: Botanas | PrecioExtra: $0 (incluido en mesa) | Stock: 16 kg | Estado: Disponible\n'
+            'Código: ESP-01 | Producto: Macarons personalizados | Categoría: Especiales | PrecioExtra: $450 MXN | Stock: 0 | Estado: Agotado\n'
+            'Código: ESP-02 | Producto: Palomitas gourmet caramelo | Categoría: Botanas | PrecioExtra: $280 MXN | Stock: 0 | Estado: Agotado'
+        ]
+        evogym_reglas_pages=[
+            '# Reglamento y Sucursales — EvoGym\n'
+            '- Sucursal Centro: Av. Juárez 410, Col. Centro, CDMX. Horario: Lunes a Viernes 6:00 AM - 10:30 PM; Sábado y Domingo 7:00 AM - 5:00 PM.\n'
+            '- Sucursal Norte: Calz. Vallejo 1180, Lindavista, CDMX. Horario: Lunes a Viernes 5:30 AM - 11:00 PM; Fines de semana 7:00 AM - 6:00 PM.\n'
+            '- Reglas de acceso: Uso obligatorio de toalla personal en aparatos, calzado deportivo limpio y registro con QR o teléfono en recepción.\n'
+            '- Reglas de área de pesas: Colocar discos y mancuernas en su rack al terminar; máximo 30 min en caminadoras en hora pico (6-9 PM).'
+        ]
+        evogym_planes_pages=[
+            '[Hoja: Membresias]\n'
+            'Plan: Plan Básico | Mensualidad: $599 MXN | Inscripción: $250 MXN | Acceso: 1 sucursal (peso libre y cardio) | Beneficios: Vestidores, regaderas y app de rutinas\n'
+            'Plan: Plan Black | Mensualidad: $899 MXN | Inscripción: $0 MXN | Acceso: Todas las sucursales + clases grupales | Beneficios: 2 pases de invitado al mes y sauna\n'
+            'Plan: Plan Dúo Anual | Mensualidad: $1450 MXN | Inscripción: $0 MXN | Acceso: 2 personas Todas las sucursales | Beneficios: Evaluación física mensual y congelamiento 30 días\n'
+            'Plan: Pase Diario Visitante | Mensualidad: $120 MXN | Inscripción: $0 MXN | Acceso: 1 día en sucursal elegida | Beneficios: Acceso completo a piso y vestidores'
+        ]
+        acero_pages=[
+            '[Hoja: Materiales]\n'
+            'SKU: AC-VAR38 | Material: Varilla corrugada 3/8 (12m) | Unidad: piezas | PrecioUnitario: $195 MXN | Proveedor: Siderúrgica del Centro\n'
+            'SKU: AC-PTR2 | Material: Perfil PTR 2x2 Calibre 14 (6m) | Unidad: piezas | PrecioUnitario: $480 MXN | Proveedor: Tubos y Perfiles MX\n'
+            'SKU: AC-PLA14 | Material: Placa de acero A36 1/4 (1.22x2.44m) | Unidad: piezas | PrecioUnitario: $3250 MXN | Proveedor: Aceros Industriales\n'
+            'SKU: AC-ANG15 | Material: Ángulo estructural 1.5x1/8 (6m) | Unidad: piezas | PrecioUnitario: $265 MXN | Proveedor: Tubos y Perfiles MX\n'
+            'SKU: AC-ELE60 | Material: Electrodo 6013 1/8 (caja 5 kg) | Unidad: cajas | PrecioUnitario: $340 MXN | Proveedor: Soldaduras del Norte\n'
+            'SKU: AC-LAM22 | Material: Lámina galvanizada Calibre 22 (1.22x2.44m) | Unidad: piezas | PrecioUnitario: $690 MXN | Proveedor: Aceros Industriales'
+        ]
+        clinica_pages=[
+            '[Hoja: Servicios]\n'
+            'Servicio: Limpieza dental ultrasónica | Duración: 40 min | Costo: $650 MXN | Especialista: Dra. Valeria Soto | Incluye: Profilaxis, pulido y revisión general\n'
+            'Servicio: Resina estética | Duración: 50 min | Costo: $950 MXN | Especialista: Dr. Ricardo León | Incluye: Anestesia local y reconstrucción estética\n'
+            'Servicio: Blanqueamiento LED | Duración: 60 min | Costo: $2400 MXN | Especialista: Dra. Valeria Soto | Incluye: Limpieza previa + 3 ciclos LED\n'
+            'Servicio: Valoración de ortodoncia | Duración: 30 min | Costo: $400 MXN | Especialista: Dra. Camila Ruiz | Incluye: Diagnóstico y plan de brackets o alineadores\n'
+            'Servicio: Extracción simple | Duración: 45 min | Costo: $1100 MXN | Especialista: Dr. Ricardo León | Incluye: Radiografía periapical y sutura'
+        ]
+        clinica_md_pages=[
+            '# Horarios y Políticas — Clínica Dental Sonrisa\n'
+            '- Dirección: Av. Insurgentes Sur 890, Piso 3, Col. Del Valle, CDMX.\n'
+            '- Horarios: Lunes a Viernes de 9:00 AM a 7:00 PM; Sábados de 9:00 AM a 2:00 PM.\n'
+            '- Doctores: Dra. Valeria Soto (Lun-Vie 9:00-15:00), Dr. Ricardo León (Lun-Sáb 11:00-19:00), Dra. Camila Ruiz (Mar, Jue y Sáb).\n'
+            '- Política de citas: Llegar 10 minutos antes; cancelaciones sin costo hasta 12 horas antes.'
+        ]
+        c.executemany('INSERT OR REPLACE INTO documents VALUES(?,?,?)',[
+            ('sample-sandra-inv-xlsx','Inventario_Dulces_Botanas_Sandra.xlsx',json.dumps(sandra_inv_pages)),
+            ('sample-evogym-reglas-md','Reglamento_y_Sucursales_EvoGym.md',json.dumps(evogym_reglas_pages)),
+            ('sample-evogym-planes-xlsx','Catalogo_Membresias_EvoGym.xlsx',json.dumps(evogym_planes_pages)),
+            ('sample-acero-xlsx','Catalogo_Precios_Acero.xlsx',json.dumps(acero_pages)),
+            ('sample-clinica-xlsx','Servicios_Precios_Clinica.xlsx',json.dumps(clinica_pages)),
+            ('sample-clinica-md','Horarios_Doctores_Clinica.md',json.dumps(clinica_md_pages)),
+        ])
+        domain_records=[
+            ('memb-carlos',today_d.isoformat(),'Carlos Méndez','membresias_evogym','899.00',{'socio':'Carlos Méndez','telefono':'5511002200','plan':'Plan Black','sucursal':'Centro','fecha_vencimiento':(today_d+timedelta(days=3)).isoformat()}),
+            ('memb-sofia',today_d.isoformat(),'Sofía Ramírez','membresias_evogym','599.00',{'socio':'Sofía Ramírez','telefono':'5544332211','plan':'Plan Básico','sucursal':'Norte','fecha_vencimiento':(today_d+timedelta(days=1)).isoformat()}),
+            ('memb-luis',today_d.isoformat(),'Luis Torres','membresias_evogym','599.00',{'socio':'Luis Torres','telefono':'5599887766','plan':'Plan Básico','sucursal':'Centro','fecha_vencimiento':(today_d-timedelta(days=4)).isoformat()}),
+            ('memb-ana',today_d.isoformat(),'Ana López','membresias_evogym','1450.00',{'socio':'Ana López','telefono':'5522334455','plan':'Plan Dúo Anual','sucursal':'Norte','fecha_vencimiento':(today_d+timedelta(days=22)).isoformat()}),
+            ('acero-inv-var38',today_d.isoformat(),'Varilla corrugada 3/8','inventario_acero','195.00',{'sku':'AC-VAR38','producto':'Varilla corrugada 3/8','existencias':120,'minimo':40,'unidad':'piezas','estado':'Disponible'}),
+            ('acero-inv-ptr2',today_d.isoformat(),'Perfil PTR 2x2','inventario_acero','480.00',{'sku':'AC-PTR2','producto':'Perfil PTR 2x2','existencias':45,'minimo':20,'unidad':'piezas','estado':'Disponible'}),
+            ('acero-inv-pla14',today_d.isoformat(),'Placa de acero A36 1/4','inventario_acero','3250.00',{'sku':'AC-PLA14','producto':'Placa de acero A36 1/4','existencias':18,'minimo':10,'unidad':'piezas','estado':'Disponible'}),
+            ('acero-inv-ang15',today_d.isoformat(),'Ángulo estructural 1.5','inventario_acero','265.00',{'sku':'AC-ANG15','producto':'Ángulo estructural 1.5','existencias':60,'minimo':20,'unidad':'piezas','estado':'Disponible'}),
+            ('acero-inv-ele60',today_d.isoformat(),'Electrodo 6013 1/8','inventario_acero','340.00',{'sku':'AC-ELE60','producto':'Electrodo 6013 1/8','existencias':12,'minimo':15,'unidad':'cajas','estado':'Bajo stock'}),
+            ('acero-inv-lam22',today_d.isoformat(),'Lámina galvanizada Cal. 22','inventario_acero','690.00',{'sku':'AC-LAM22','producto':'Lámina galvanizada Cal. 22','existencias':30,'minimo':10,'unidad':'piezas','estado':'Disponible'}),
+            ('acero-mov-1',today_d.isoformat(),'Venta 10 Perfil PTR 2x2 a Taller Ruiz','Ingreso','4800.00',{'tipo':'Ingreso','concepto':'Venta 10 Perfil PTR 2x2 a Taller Ruiz','material':'Perfil PTR 2x2','cantidad':'10','monto':'4800.00','categoria':'Ventas','date':today_d.isoformat()}),
+            ('acero-mov-2',today_d.isoformat(),'Pago de flete entrega zona industrial','Egreso','950.00',{'tipo':'Egreso','concepto':'Pago de flete entrega zona industrial','material':'General','cantidad':'0','monto':'950.00','categoria':'Gastos operativos','date':today_d.isoformat()}),
+        ]
+        for rid,rdate,rconcept,rcat,ramt,rmeta in domain_records:
+            col='caja_acero' if rcat in ('Ingreso','Egreso') else rcat
+            c.execute('INSERT OR IGNORE INTO records VALUES(?,?,?,?,?)',(rid,rdate,rconcept,rcat,ramt))
+            c.execute('INSERT OR IGNORE INTO record_meta VALUES(?,?,?)',(rid,col,json.dumps(rmeta,ensure_ascii=False)))
+
+        fepi_v6=[
+            template(
+                'fepi-1-cotizaciones',
+                '01. Mesas de Dulces Sandra (Catálogo + Inventario + Doble PDF)',
+                'Ofrece solo dulces/botanas disponibles, pide fecha y dirección, y genera PDF para cliente y dueño.',
+                ['message','knowledge','agent','register','export','reply'],
+                {
+                    'knowledge':{'text':'Regla de oro: Consulta Inventario_Dulces_Botanas_Sandra.xlsx antes de ofrecer opciones. NO ofrezcas productos con Estado: Agotado (Macarons personalizados y Palomitas gourmet caramelo están AGOTADOS).','document_ids':['sample-sandra-xlsx','sample-sandra-inv-xlsx','sample-sandra-md']},
+                    'agent':{'mode':'answer','intent_mode':'quote','model':'openai/gpt-4o-mini','instructions':'Eres el asesor comercial de Mesas de Dulces Sandra. 1) Ofrece únicamente los tipos de mesa, dulces y botanas que aparecen como Disponible en el inventario (advierte si piden algo Agotado). 2) Pide nombre del cliente, tipo de mesa, número de personas, dulces/botanas elegidos, fecha del evento y dirección de entrega. 3) Desglosa subtotal, descuento 10% si >$4,500, envío, Total y Anticipo 50%. 4) Al confirmar, se genera PDF para el cliente y copia para el dueño.'},
+                    'register':{'collection':'cotizaciones','fields':'cliente, mesa, personas, dulces_botanas, fecha_evento, direccion, total, anticipo'},
+                    'export':{'format':'pdf','filename':'cotizacion-sandra','title':'Cotización — Mesas de Dulces Sandra','trigger_mode':'auto'},
+                    'reply':{'template':''},
+                },
+                '¿Qué dulces y botanas tienen disponibles para una mesa de 60 personas?',
+            ),
+            template(
+                'demo-evogym-atencion',
+                '02. EvoGym — Atención, Reglas y Vigencia de Membresías',
+                'Responde reglas, sucursales, precios y alerta si la membresía del socio está por vencer o vencida.',
+                ['message','knowledge','agent','reply'],
+                {
+                    'message':{'access_control':{'enabled':True,'unknown_policy':'guest_role','guest_role_id':'cliente','denied_message':'Acceso denegado.','roles':[{'id':'admin','name':'Recepción / Admin','allow_knowledge':True,'allow_write':True,'allow_reports':True,'allowed_document_ids':[],'allowed_collections':[],'blocked_topics':'','require_pin':False,'pin':''},{'id':'cliente','name':'Cliente','allow_knowledge':True,'allow_write':False,'allow_reports':False,'allowed_document_ids':['sample-evogym-reglas-md','sample-evogym-planes-xlsx'],'allowed_collections':['membresias_evogym'],'blocked_topics':'salarios, nomina, corte de caja, claves','require_pin':False,'pin':''}],'users':[{'id':'u-carlos','name':'Carlos Méndez','phone':'+52 55 1100 2200','role_id':'cliente'},{'id':'u-sofia','name':'Sofía Ramírez','phone':'+52 55 4433 2211','role_id':'cliente'},{'id':'u-admin','name':'Gerencia EvoGym','phone':'+52 55 9000 0001','role_id':'admin'}]}},
+                    'knowledge':{'text':'Usa siempre EstadoVigencia para alertar si una membresía está POR VENCER o VENCIDA e invita a renovar en recepción.','document_ids':['sample-evogym-reglas-md','sample-evogym-planes-xlsx'],'include_collection':'membresias_evogym'},
+                    'agent':{'mode':'answer','model':'openai/gpt-4o-mini','instructions':'Eres el asistente de atención a socios de EvoGym. Responde sobre reglas, horarios, sucursales y planes/costos. Cuando pregunten por el estatus de un socio o membresía, revisa la tabla membresias_evogym y avisa claramente su fecha de vencimiento y si está POR VENCER o VENCIDA.'},
+                    'reply':{'template':''},
+                },
+                'Hola, ¿cuál es el estatus de la membresía de Carlos Méndez?',
+            ),
+            template(
+                'demo-acero-caja-inventario',
+                '03. Aceros del Norte — Caja, Inventario Vivo y Corte Diario PDF',
+                'Consulta materiales, registra compras/gastos/ventas actualizando inventario y genera Corte Diario en PDF.',
+                ['message','knowledge','agent','register','stock_sync','query','report','export','reply'],
+                {
+                    'knowledge':{'text':'Inventario vivo y precios de Aceros del Norte. Usa la tabla inventario_acero para dar existencias exactas.','document_ids':['sample-acero-xlsx'],'include_collection':'inventario_acero'},
+                    'agent':{'mode':'answer','intent_mode':'cashflow','model':'openai/gpt-4o-mini','instructions':'Eres el asistente administrativo y de almacén de Aceros del Norte. Si el usuario pregunta por precios o existencias, responde con exactitud usando Catalogo_Precios_Acero.xlsx e inventario_acero. Si registra una compra, gasto, venta o cobro, confirma los datos; al pedir el corte diario se generará el PDF con ingresos, egresos, balance e inventario.'},
+                    'register':{'collection':'caja_acero','fields':'tipo, concepto, material, cantidad, monto, categoria'},
+                    'stock_sync':{'inventory_collection':'inventario_acero'},
+                    'query':{'collection':'caja_acero','period':'today','category':''},
+                    'report':{'amount_field':'monto','group_by':'tipo','title':'Corte Diario — Aceros del Norte'},
+                    'export':{'format':'pdf','filename':'corte-diario-acero','title':'Corte Diario — Aceros del Norte','trigger_mode':'on_cut'},
+                    'reply':{'template':''},
+                },
+                '¿Cuántas existencias tenemos de Varilla corrugada 3/8 y cuánto cuesta?',
+            ),
+            template(
+                'demo-clinica-citas',
+                '04. Clínica Dental Sonrisa — Catálogo y Agenda de Citas (Doble PDF)',
+                'Responde tratamientos, precios y horarios de doctores, agenda citas y genera comprobante PDF.',
+                ['message','knowledge','agent','register','export','reply'],
+                {
+                    'knowledge':{'text':'Consulta Servicios_Precios_Clinica.xlsx y Horarios_Doctores_Clinica.md antes de agendar.','document_ids':['sample-clinica-xlsx','sample-clinica-md']},
+                    'agent':{'mode':'answer','intent_mode':'booking','model':'openai/gpt-4o-mini','instructions':'Eres la recepcionista virtual de Clínica Dental Sonrisa. Informa precios, duración, doctores y horarios. Para agendar cita solicita nombre del paciente, tratamiento, fecha y hora preferida. Al confirmar se guarda en citas_clinica y genera comprobante PDF.'},
+                    'register':{'collection':'citas_clinica','fields':'paciente, tratamiento, fecha_cita, hora, costo'},
+                    'export':{'format':'pdf','filename':'cita-clinica-sonrisa','title':'Comprobante de Cita — Clínica Dental Sonrisa','trigger_mode':'auto'},
+                    'reply':{'template':''},
+                },
+                'Soy Mariana López, quiero agendar limpieza dental para el viernes a las 11:00 am',
+            ),
+            template(
+                'demo-cafeteria-reposicion-2fa',
+                '05. Cafetería Aroma — Reposición de Insumos con Control 2FA (PIN)',
+                'Calcula qué insumos faltan por debajo del mínimo y exporta lista de compra solo con PIN autorizado.',
+                ['message','inventory','restock','export','reply'],
+                {
+                    'message':{'access_control':{'enabled':True,'unknown_policy':'deny','guest_role_id':'barista','denied_message':'Solo personal autorizado de Cafetería Aroma puede consultar reposiciones.','roles':[{'id':'gerente','name':'Gerente','allow_knowledge':True,'allow_write':True,'allow_reports':True,'allowed_document_ids':[],'allowed_collections':[],'blocked_topics':'','require_pin':True,'pin':'1234'}],'users':[{'id':'u-gerente','name':'Gerente Aroma','phone':'+52 55 7777 8888','role_id':'gerente'}]}},
+                    'inventory':{'stock_table':'Café en grano (kg);3;8\nLeche deslactosada (L);14;12\nVaso térmico 12oz;40;100\nJarabe vainilla;2;5'},
+                    'export':{'format':'xlsx','filename':'lista-compra-cafeteria','title':'Lista de Reposición — Cafetería Aroma'},
+                    'reply':{'template':''},
+                },
+                'Calcular reposición de hoy',
+            ),
+        ]
+        c.executemany('INSERT OR REPLACE INTO workflows VALUES(?,?,?,?)',[(f['id'],f['name'],json.dumps(f['nodes']),json.dumps(f['edges'])) for f in fepi_v6])
     c.commit()
     return c
 
@@ -167,7 +320,7 @@ def mode():
     return 'live' if all(os.environ.get(k) for k in ('NODALY_AI_URL','NODALY_AI_KEY','NODALY_AI_MODEL')) else 'demo'
 def fail(msg): raise HTTPException(422,detail=msg)
 
-def node(kind,x,config=None): return {'id':kind,'type':kind,'position':{'x':x,'y':80 if kind!='knowledge' else 250},'data':{'label':{'message':'Recibir mensaje','knowledge':'Base de conocimiento','agent':'Agente de IA','reply':'Respuesta','register':'Registrar información','query':'Consultar registros','report':'Generar informe','export':'Exportar archivo','inventory':'Leer inventario','restock':'Calcular reposición'}[kind],'config':config or {}}}
+def node(kind,x,config=None): return {'id':kind,'type':kind,'position':{'x':x,'y':80 if kind!='knowledge' else 250},'data':{'label':{'message':'Recibir mensaje','knowledge':'Base de conocimiento','agent':'Agente de IA','reply':'Respuesta','register':'Registrar información','query':'Consultar registros','report':'Generar informe','export':'Exportar archivo','inventory':'Leer inventario','restock':'Calcular reposición','stock_sync':'Actualizar inventario'}[kind],'config':config or {}}}
 def template(tid,name,description,kinds,configs,message):
     nodes=[node(k,80+i*220,configs.get(k)) for i,k in enumerate(kinds)]
     actions=[k for k in kinds if k!='knowledge']; edges=[{'id':f'{a}-{b}','source':a,'target':b} for a,b in zip(actions,actions[1:])]
@@ -295,20 +448,37 @@ def parse_fields_spec(raw):
         if k not in seen: seen.add(k); out.append(item)
     return out
 
+def _annotate_expiration(fecha_vencimiento:str)->str:
+    clean=str(fecha_vencimiento or '').strip()[:10]
+    if not re.match(r'^\d{4}-\d{2}-\d{2}$',clean): return ''
+    try:
+        diff=(date.fromisoformat(clean)-date.today()).days
+    except ValueError:
+        return ''
+    if diff<0: return f'❌ VENCIDA (hace {abs(diff)} días)'
+    if diff==0: return '⚠️ POR VENCER (vence hoy)'
+    if diff==1: return '⚠️ POR VENCER (vence mañana)'
+    if diff<=5: return f'⚠️ POR VENCER (en {diff} días)'
+    return f'✅ ACTIVA ({diff} días restantes)'
+
 def format_record_line(r):
     data=r.get('data') if isinstance(r.get('data'),dict) else None
     if data:
         col=r.get('collection','registro')
         parts=[f"{k}: {v}" for k,v in data.items() if v is not None and str(v).strip()!='']
+        exp=str(data.get('fecha_vencimiento','') or '').strip()
+        if exp:
+            tag=_annotate_expiration(exp)
+            if tag: parts.append(f"EstadoVigencia: {tag}")
         return f"[{col}] " + ' | '.join(parts)
     return f"Fecha: {r.get('date','')} | Concepto: {r.get('concept','')} | Categoría: {r.get('category','')} | Importe: ${r.get('amount','')}"
 
 def validate(nodes,edges):
     if not nodes or len(nodes)>30 or len(edges)>60: fail('El grafo debe contener entre 1 y 30 nodos y hasta 60 conexiones')
-    if any(not isinstance(n,dict) or not isinstance(n.get('id'),str) or not n['id'] or n.get('type') not in ('message','knowledge','agent','reply','register','query','report','export','inventory','restock') or not isinstance(n.get('data',{}),dict) or not isinstance(n.get('data',{}).get('config',{}),dict) for n in nodes): fail('Nodo no válido')
+    if any(not isinstance(n,dict) or not isinstance(n.get('id'),str) or not n['id'] or n.get('type') not in ('message','knowledge','agent','reply','register','query','report','export','inventory','restock','stock_sync') or not isinstance(n.get('data',{}),dict) or not isinstance(n.get('data',{}).get('config',{}),dict) for n in nodes): fail('Nodo no válido')
     for n in nodes:
         typ=n['type']; cfg=n.get('data',{}).get('config',{})
-        for key,limit in {'instructions':4000,'template':4000,'category':100,'title':200,'text':24000,'filename':120,'fields':1000,'collection':100,'telegram_token':200,'telegram_chat_id':100,'telegram_bot_username':100,'channel':40,'include_collection':100,'amount_field':100,'group_by':100,'trigger_mode':40}.items():
+        for key,limit in {'instructions':4000,'template':4000,'category':100,'title':200,'text':24000,'filename':120,'fields':1000,'collection':100,'inventory_collection':100,'intent_mode':40,'telegram_token':200,'telegram_chat_id':100,'telegram_bot_username':100,'channel':40,'include_collection':100,'amount_field':100,'group_by':100,'trigger_mode':40}.items():
             if key in cfg and (not isinstance(cfg[key],str) or len(cfg[key])>limit): fail('Configuración no válida: '+key)
         if typ=='message' and 'access_control' in cfg and cfg['access_control'] is not None:
             ac=cfg['access_control']
@@ -366,6 +536,7 @@ def validate(nodes,edges):
             af=str(cfg.get('amount_field','amount')).strip(); gb=str(cfg.get('group_by','category')).strip()
             if not af or len(af)>100 or not gb or len(gb)>100: fail('Configuración de informe no válida')
         if typ=='register' and (i==0 or by[order[i-1]]['type']!='agent' or by[order[i-1]].get('data',{}).get('config',{}).get('mode') not in ('extract','answer')): fail('El registro requiere un agente de extracción o respuesta inmediatamente antes')
+        if typ=='stock_sync' and (i==0 or by[order[i-1]]['type']!='register'): fail('Conecta Registrar información antes de Actualizar inventario.')
         if typ=='report' and (i==0 or by[order[i-1]]['type']!='query'): fail('El informe requiere una consulta inmediatamente antes')
     return by,order,contexts
 
@@ -490,7 +661,7 @@ def knowledge(ids,by,role=None):
                 for i,p in enumerate(json.loads(row['pages'])): sources.append((row['name'],i+1 if row['name'].lower().endswith('.pdf') else None,p))
             inc_col=str(cfg.get('include_collection','') or '').strip()
             if inc_col:
-                if role and (not role.get('allow_reports',True) or (allowed_cols and inc_col.lower() not in allowed_cols)):
+                if role and ((allowed_cols and inc_col.lower() not in allowed_cols) or (not allowed_cols and not role.get('allow_reports',True))):
                     continue
                 recs=get_all_records('' if inc_col=='all' else inc_col)
                 lines=[format_record_line(r) for r in recs]
@@ -510,7 +681,42 @@ def answer(message,sources):
             tokens={normalize(x) for x in re.findall(r'[^\W_]+',sentence.lower())}; score=len(words & tokens)
             time_evidence=not needs_time or bool(re.search(r'\b(?:\d{1,2}(?::\d{2})?\s*(?:am|pm)?|morning|evening|night|noon|midnight)\b',sentence.lower()))
             if words and words <= tokens and time_evidence and sentence.strip(): candidates.append((score,sentence.strip(),name,page))
-    if not candidates: return 'No encontré esa información en las fuentes proporcionadas.',[]
+    if not candidates:
+        low_msg=_strip_accents(message)
+        wants_avail=bool(re.search(r'\b(disponible|disponibles|en stock|tienen)\b',low_msg)) and not bool(re.search(r'\b(agotado|agotados|sin stock)\b',low_msg))
+        wants_exp=bool(re.search(r'\b(vencer|vence|vencida|vencidas|por vencer|vigencia|caduca|renovar)\b',low_msg))
+        structured_lines=[]
+        for name,page,text in sources:
+            for line in text.split('\n'):
+                s=line.strip()
+                if '|' not in s: continue
+                if wants_exp and ('POR VENCER' in s or 'VENCIDA' in s or 'fecha_vencimiento' in s):
+                    structured_lines.append((s,name,page))
+                elif wants_avail and re.search(r'Estado:\s*Disponible',s,re.I):
+                    structured_lines.append((s,name,page))
+        if structured_lines:
+            used=[]; seen_u=set()
+            for _,name,page in structured_lines[:6]:
+                k=(name,page)
+                if k not in seen_u: seen_u.add(k); used.append({'name':name,**({'page':page} if page else {})})
+            return '\n'.join(f'• {s}' for s,_,_ in structured_lines[:8]), used
+        if words:
+            norm_words={_strip_accents(w) for w in words}
+            partial=[]
+            for name,page,text in sources:
+                for line in text.split('\n'):
+                    s=line.strip()
+                    if not s: continue
+                    tokens={normalize(_strip_accents(x)) for x in re.findall(r'[^\W_]+',s.lower())}
+                    sc=len(norm_words & tokens)
+                    if sc>=min(2,len(norm_words)) and sc>0:
+                        partial.append((sc,s,name,page))
+            if partial:
+                partial.sort(key=lambda x:x[0],reverse=True)
+                top=partial[0][0]
+                best=[x for x in partial if x[0]>=top][:4]
+                return '\n'.join(f'• {s}' for _,s,_,_ in best),[{'name':best[0][2],**({'page':best[0][3]} if best[0][3] else {})}]
+        return 'No encontré esa información en las fuentes proporcionadas.',[]
     candidates.sort(key=lambda x:x[0],reverse=True); _,sentence,name,page=candidates[0]
     return sentence,[{'name':name,**({'page':page} if page else {})}]
 
@@ -631,21 +837,32 @@ def _safe_decimal(val):
 
 def report(rows,cfg):
     groups={}; total=Decimal('0')
+    has_cashflow=False; ingresos=Decimal('0'); egresos=Decimal('0')
     amount_field=str(cfg.get('amount_field','amount') or 'amount')
     group_by=str(cfg.get('group_by','category') or 'category')
     for r in rows:
         v=_safe_decimal(r.get(amount_field,r.get('amount',0)))
         total+=v
+        tipo=str(r.get('tipo','') or '').strip().lower()
+        if tipo=='ingreso':
+            has_cashflow=True; ingresos+=v
+        elif tipo=='egreso':
+            has_cashflow=True; egresos+=v
         cat=str(r.get(group_by) or r.get('category') or 'General')
         g=groups.setdefault(cat,{'category':cat,'total':Decimal('0'),'count':0}); g['total']+=v; g['count']+=1
-    return {'title':cfg.get('title','Informe de gastos'), 'total':f'{total:.2f}','count':len(rows),'groups':[dict(g,total=f"{g['total']:.2f}") for g in groups.values()] if group_by!='none' else []}
+    out={'title':cfg.get('title','Informe de gastos'), 'total':f'{(ingresos-egresos) if has_cashflow else total:.2f}','count':len(rows),'groups':[dict(g,total=f"{g['total']:.2f}") for g in groups.values()] if group_by!='none' else []}
+    if has_cashflow:
+        out['ingresos']=f'{ingresos:.2f}'
+        out['egresos']=f'{egresos:.2f}'
+        out['balance']=f'{(ingresos-egresos):.2f}'
+    return out
 
 def live_answer(message,sources,instructions,model_override='',history=None):
     or_key=os.environ.get('OPENROUTER_API_KEY')
     ai_url=os.environ.get('NODALY_AI_URL') or ('https://openrouter.ai/api/v1/chat/completions' if or_key else '')
     ai_key=os.environ.get('NODALY_AI_KEY') or or_key or ''
     ai_model=model_override or os.environ.get('NODALY_AI_MODEL') or os.environ.get('OPENROUTER_MODEL','openai/gpt-4o-mini')
-    prompt='Responde siempre en español y solo con estas fuentes. Si falta información, indícalo. Cita los nombres de las fuentes.\n'+ '\n'.join(f'[{name}{" página "+str(page) if page else ""}] {text}' for name,page,text in sources)
+    prompt=f'Fecha actual: {date.today().isoformat()}.\nResponde siempre en español y solo con estas fuentes. Si falta información, indícalo. Cita los nombres de las fuentes.\n'+ '\n'.join(f'[{name}{" página "+str(page) if page else ""}] {text}' for name,page,text in sources)
     msgs=[{'role':'system','content':prompt+'\n'+instructions}]
     if history:
         for h in history[-8:]:
@@ -674,8 +891,8 @@ def extract_quote_from_conversation(message:str,history,reply_text:str,field_nam
     name_m=re.search(r'\b(?:soy|me llamo|mi nombre es|a nombre de|cliente\s*:?)\s+([A-ZÁÉÍÓÚÑa-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+)?)',user_turns,re.I)
     customer=name_m.group(1).strip() if name_m else ''
     if not customer: return None
-    low_turns=re.sub(r'[áéíóúÁÉÍÓÚ]',lambda m:{'á':'a','é':'e','í':'i','ó':'o','ú':'u','Á':'a','É':'e','Í':'i','Ó':'o','Ú':'u'}[m.group(0)],user_turns.lower())
-    if not re.search(r'\b(mesa|paquete|cotiz|arco|fuente|exhibidor|bolsa|envio|servicio|plan)\b',low_turns): return None
+    low_turns=_strip_accents(user_turns)
+    if not re.search(r'\b(mesa|paquete|cotiz|arco|fuente|exhibidor|bolsa|envio|servicio|plan|dulces|botana)\b',low_turns): return None
     amounts=[float(m.group(1).replace(',','')) for m in re.finditer(r'\$\s*([\d,]+(?:\.\d{1,2})?)',reply_text or '')]
     total_num=max(amounts) if amounts else 0.0
     total_str=f'{total_num:.2f}' if total_num>0 else '0.00'
@@ -683,15 +900,101 @@ def extract_quote_from_conversation(message:str,history,reply_text:str,field_nam
     clean_pkg=re.sub(r'\b(?:soy|me llamo|mi nombre es|a nombre de)\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+)?[,.\s]*','',message,flags=re.I)
     clean_pkg=re.sub(r'\b(?:cotizame|cotízame|quiero|necesito|por favor)\b','',clean_pkg,flags=re.I)
     clean_pkg=re.sub(r'\s+',' ',clean_pkg).strip() or message.strip()
+    mesa_m=re.search(r'\b(mesa\s+(?:cl[aá]sica|premium|imperial|de\s+charcuter[ií]a)|cl[aá]sica|premium|imperial)\b',user_turns,re.I)
+    mesa_val=mesa_m.group(1).strip() if mesa_m else ''
+    pers_m=re.search(r'\b(\d{1,4})\s*(?:personas|invitados|paxs?)\b',user_turns,re.I)
+    pers_val=f'{pers_m.group(1)} personas' if pers_m else ''
+    fecha_m=re.search(r'\b(\d{4}-\d{2}-\d{2})\b',user_turns) or re.search(r'\b(\d{1,2}\s+de\s+[a-záéíóú]+(?:\s+de\s+\d{4})?)\b',user_turns,re.I)
+    fecha_val=fecha_m.group(1).strip() if fecha_m else ''
+    dir_m=re.search(r'\b(?:direcci[oó]n|domicilio|ubicaci[oó]n|lugar)\s*[:\-]?\s*([^\n;]+)',user_turns,re.I) or re.search(r'\b(?:en\s+(?:la\s+)?(?:calle|av\.?|avenida|col\.?|colonia)\s+[^\n;]+)',user_turns,re.I)
+    dir_val=dir_m.group(1).strip() if (dir_m and dir_m.lastindex) else (dir_m.group(0).strip() if dir_m else '')
+    sweets_list=['gomitas enchiladas','gomitas','picafresas','chocolates','mazapanes','papas artesanales','papas','cacahuates','churritos','botanas','dulces']
+    found_sweets=[item for item in sweets_list if _strip_accents(item) in low_turns]
     out={}
     for f in (field_names or ['cliente','paquetes','total','anticipo']):
         low=f.lower()
         if low in ('cliente','nombre'): out[f]=customer
+        elif low=='mesa': out[f]=mesa_val or clean_pkg[:80]
+        elif 'persona' in low or 'invitado' in low: out[f]=pers_val or 'Por confirmar'
+        elif 'dulce' in low or 'botana' in low: out[f]=', '.join(found_sweets) if found_sweets else clean_pkg[:120]
+        elif 'fecha_evento' in low: out[f]=fecha_val or 'Por confirmar'
+        elif 'direccion' in low or 'domicilio' in low: out[f]=dir_val or 'Por confirmar'
         elif any(w in low for w in ('paquete','concepto','servicio','detalle')): out[f]=clean_pkg[:200]
         elif low in ('total','monto','importe','amount'): out[f]=total_str
         elif 'anticipo' in low: out[f]=anticipo_str
         elif low in ('fecha','date'): out[f]=date.today().isoformat()
         else: out[f]=clean_pkg[:120]
+    if 'date' not in out: out['date']=date.today().isoformat()
+    return out
+
+def _extract_cashflow_movement(message:str,inventory_rows:list):
+    text=(message or '').strip()
+    if not text: return None
+    norm=_strip_accents(text)
+    is_q=text.startswith('¿') or bool(re.search(r'\b(cuanto cuesta|precio de|tienen|cuantas|cuantos|hay|corte|reporte|resumen|inventario)\b',norm))
+    has_buy=bool(re.search(r'\b(compre|gaste|pague|egreso|compra|gasto|pago de|flete|renta|nomina)\b',norm))
+    has_sale=bool(re.search(r'\b(vendi|recibi|cobre|ingreso|venta|abono|me pagaron|entrada)\b',norm))
+    if (not has_buy and not has_sale) or (is_q and not has_buy and not has_sale):
+        return None
+    day_m=re.search(r'\b\d{4}-\d{2}-\d{2}\b',text)
+    day=day_m.group(0) if day_m else date.today().isoformat()
+    cur_matches=list(re.finditer(r'\$\s*([\d,]+(?:\.\d{1,2})?)|([\d,]+(?:\.\d{1,2})?)\s*(?:pesos|mxn|usd)\b',text,re.I))
+    amount_num=0.0
+    if cur_matches:
+        last_m=cur_matches[-1]
+        raw_amt=last_m.group(1) or last_m.group(2)
+        amount_num=float(raw_amt.replace(',',''))
+    else:
+        all_nums=re.findall(r'(?<![\w.])(\d+(?:[.,]\d{1,2})?)(?![\w.])',text)
+        if all_nums:
+            amount_num=float(all_nums[-1].replace(',','.'))
+    if amount_num<=0: return None
+    matched_mat=''
+    for row in inventory_rows:
+        mat_name=str(row.get('producto') or row.get('material') or row.get('concept') or '').strip()
+        if not mat_name: continue
+        mat_norm=_strip_accents(mat_name)
+        mat_words=[w for w in mat_norm.split() if len(w)>=4]
+        if mat_norm in norm or any(w in norm for w in mat_words):
+            matched_mat=mat_name; break
+    qty_m=re.search(r'\b(\d{1,5})\s*(?:varillas?|perfiles?|placas?|angulos?|ángulos?|laminas?|láminas?|electrodos?|kg|kilos?|piezas?|pzas?|unidades?|tramos?|cajas?)\b',text,re.I)
+    qty=qty_m.group(1) if qty_m else ('1' if matched_mat else '0')
+    tipo='Ingreso' if (has_sale and not has_buy) else 'Egreso'
+    clean_concept=re.sub(r'\s+',' ',re.sub(r'\b\d{4}-\d{2}-\d{2}\b','',text)).strip()[:180]
+    return {
+        'tipo':tipo,
+        'concepto':clean_concept,
+        'material':matched_mat or 'General',
+        'cantidad':qty,
+        'monto':f'{amount_num:.2f}',
+        'categoria':'Ventas' if tipo=='Ingreso' else ('Compra de material' if matched_mat else 'Gastos operativos'),
+        'date':day,
+    }
+
+def _extract_booking_from_conversation(message:str,history,reply_text:str,field_names):
+    user_turns='\n'.join([*(str(h.get('content','')) for h in (history or []) if isinstance(h,dict) and h.get('role')=='user'),message])
+    name_m=re.search(r'\b(?:soy|me llamo|mi nombre es|paciente\s*:?)\s+([A-ZÁÉÍÓÚÑa-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+)?)',user_turns,re.I)
+    patient=name_m.group(1).strip() if name_m else ''
+    if not patient: return None
+    norm=_strip_accents(user_turns)
+    if not re.search(r'\b(cita|agendar|agenda|reservar|reserva|limpieza|resina|blanqueamiento|valoracion|ortodoncia|extraccion)\b',norm):
+        return None
+    treatments=['Limpieza dental','Resina estética','Blanqueamiento LED','Valoración ortodoncia','Extracción simple']
+    matched_t=next((t for t in treatments if _strip_accents(t.split()[0]) in norm),'Consulta dental')
+    fecha_m=re.search(r'\b(\d{4}-\d{2}-\d{2})\b',user_turns) or re.search(r'\b(mañana|hoy|lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|\d{1,2}\s+de\s+[a-záéíóú]+)\b',user_turns,re.I)
+    hora_m=re.search(r'\b(\d{1,2}(?::\d{2})?\s*(?:am|pm|hrs?)?)\b',user_turns,re.I)
+    price_m=re.search(r'\$\s*([\d,]+(?:\.\d{1,2})?)',reply_text or '')
+    costo=f"{float(price_m.group(1).replace(',','')):.2f}" if price_m else '650.00'
+    out={}
+    for f in (field_names or ['paciente','tratamiento','fecha_cita','hora','costo']):
+        low=f.lower()
+        if low in ('paciente','nombre','cliente'): out[f]=patient
+        elif 'tratamiento' in low or 'servicio' in low: out[f]=matched_t
+        elif 'fecha_cita' in low: out[f]=fecha_m.group(1).strip() if fecha_m else 'Por confirmar'
+        elif 'hora' in low: out[f]=hora_m.group(1).strip() if hora_m else 'Por confirmar'
+        elif any(w in low for w in ('costo','monto','precio')): out[f]=costo
+        elif low in ('date','fecha'): out[f]=date.today().isoformat()
+        else: out[f]=matched_t
     if 'date' not in out: out['date']=date.today().isoformat()
     return out
 
@@ -732,7 +1035,7 @@ def run(body:Run):
     cut_mode=has_register and not body.confirm and is_cut_request(body.message)
     pending=None; pending_collection=reg_col; steps=[]; previous=body.message; last_rows=None; result={'run_id':body.run_id,'status':'completed','mode':mode(),'steps':steps,'reply':''}; sources=[]
     skip_register_flow=False; agent_reply_text=''; did_commit_single=False
-    stock_sheet=None; active_role=None
+    stock_sheet=None; active_role=None; pending_stock_sync=None
     try:
         for idx,ident in enumerate(order):
             n=by[ident]; typ=n['type']; cfg=n.get('data',{}).get('config',{}); output=previous
@@ -806,13 +1109,25 @@ def run(body:Run):
                     next_reg=by[order[idx+1]] if idx+1<len(order) and by[order[idx+1]]['type']=='register' else None
                     if next_reg is not None:
                         reg_cfg=next_reg.get('data',{}).get('config',{})
+                        reg_target=str(reg_cfg.get('collection','expenses') or 'expenses').strip()
+                        intent_mode=str(cfg.get('intent_mode','') or '').strip()
+                        if not intent_mode:
+                            intent_mode='cashflow' if reg_target=='caja_acero' else ('booking' if reg_target=='citas_clinica' else 'quote')
                         field_names=parse_fields_spec(reg_cfg.get('fields') or ['cliente','paquetes','total','anticipo'])
                         if not body.confirm:
-                            quote_rec=extract_quote_from_conversation(body.message,body.history,agent_reply_text,field_names)
-                            if quote_rec is None:
+                            if intent_mode=='cashflow':
+                                sync_node=next((by[x] for x in order if by[x]['type']=='stock_sync'),None)
+                                inv_col=str(sync_node.get('data',{}).get('config',{}).get('inventory_collection','inventario_acero') or 'inventario_acero').strip() if sync_node else 'inventario_acero'
+                                inv_rows=get_all_records(inv_col)
+                                extracted_rec=_extract_cashflow_movement(body.message,inv_rows)
+                            elif intent_mode=='booking':
+                                extracted_rec=_extract_booking_from_conversation(body.message,body.history,agent_reply_text,field_names)
+                            else:
+                                extracted_rec=extract_quote_from_conversation(body.message,body.history,agent_reply_text,field_names)
+                            if extracted_rec is None:
                                 skip_register_flow=True
                             else:
-                                output=quote_rec
+                                output=extracted_rec
                 elif kind=='extract':
                     next_reg=by[order[idx+1]] if idx+1<len(order) and by[order[idx+1]]['type']=='register' else None
                     reg_cfg=next_reg.get('data',{}).get('config',{}) if next_reg else {}
@@ -862,6 +1177,17 @@ def run(body:Run):
                         if agent_reply_text: result['reply']=agent_reply_text
                         result['status']='awaiting_confirmation'; steps.append({'node_id':ident,'status':'awaiting_confirmation','output':output}); return result
                     pending=output; did_commit_single=True
+            elif typ=='stock_sync':
+                if active_role and not active_role.get('allow_write',True):
+                    msg_deny=f"Tu rol ({active_role['name']}) no tiene permiso para actualizar inventario."
+                    result['status']='access_denied'; result['reply']=msg_deny; steps.append({'node_id':ident,'status':'access_denied','output':msg_deny}); return result
+                if cut_mode or skip_register_flow:
+                    steps.append({'node_id':ident,'status':'skipped','output':'Omitido (sin movimiento de inventario)'})
+                    continue
+                inv_col=str(cfg.get('inventory_collection','inventario_acero') or 'inventario_acero').strip() or 'inventario_acero'
+                pending_stock_sync={'collection':inv_col,'node_id':ident}
+                steps.append({'node_id':ident,'status':'completed','output':{'inventory_collection':inv_col,'status':'preparado'}})
+                continue
             elif typ=='query':
                 if active_role:
                     qcol=str(cfg.get('collection','expenses') or 'expenses').strip()
@@ -869,6 +1195,9 @@ def run(body:Run):
                     if not active_role.get('allow_reports',True) or (allowed_cols and qcol.lower() not in allowed_cols):
                         msg_deny=f"Tu rol ({active_role['name']}) no tiene permiso para consultar registros."
                         result['status']='access_denied'; result['reply']=msg_deny; steps.append({'node_id':ident,'status':'access_denied','output':msg_deny}); return result
+                if skip_register_flow:
+                    steps.append({'node_id':ident,'status':'skipped','output':'Omitido (consulta respondida por el agente)'})
+                    continue
                 if did_commit_single and not cut_mode and any(by[x]['type']=='report' for x in order[idx+1:]):
                     steps.append({'node_id':ident,'status':'skipped','output':'Omitido (registro individual guardado)'})
                     continue
@@ -877,6 +1206,9 @@ def run(body:Run):
                 if active_role and not active_role.get('allow_reports',True):
                     msg_deny=f"Tu rol ({active_role['name']}) no tiene permiso para generar informes."
                     result['status']='access_denied'; result['reply']=msg_deny; steps.append({'node_id':ident,'status':'access_denied','output':msg_deny}); return result
+                if skip_register_flow:
+                    steps.append({'node_id':ident,'status':'skipped','output':'Omitido (consulta respondida por el agente)'})
+                    continue
                 if did_commit_single and not cut_mode:
                     steps.append({'node_id':ident,'status':'skipped','output':'Omitido (registro individual guardado)'})
                     continue
@@ -918,6 +1250,19 @@ def run(body:Run):
                     exp_title=cfg.get('title') or 'Documento generado'
                     exp_summary=str(previous)
                 result['export_file']={'format':fmt,'filename':fname,'title':exp_title,'rows':exp_rows,'summary':exp_summary}
+                if cut_mode:
+                    sync_node=next((by[x] for x in order if by[x]['type']=='stock_sync'),None)
+                    if sync_node:
+                        inv_col=str(sync_node.get('data',{}).get('config',{}).get('inventory_collection','inventario_acero') or 'inventario_acero').strip()
+                        inv_rows=[_row_to_export_dict(r) for r in get_all_records(inv_col)]
+                        if inv_rows:
+                            result['export_file']['extra_sections']=[{'title':'Inventario actualizado','rows':inv_rows}]
+                    if isinstance(previous,dict) and ('ingresos' in previous or 'groups' in previous):
+                        result['export_file']['report']=previous
+                        if 'ingresos' in previous and 'egresos' in previous:
+                            result['export_file']['summary']=f"{exp_title}: Ingresos ${previous['ingresos']} | Egresos ${previous['egresos']} | Balance neto ${previous['balance']} ({previous['count']} movimientos)."
+                if reg_col in ('cotizaciones','citas_clinica') and not cut_mode:
+                    result['export_file']['owner_copy']=True
                 steps.append({'node_id':ident,'status':'completed','output':{'format':fmt,'filename':fname,'rows':len(exp_rows)}})
                 continue
             elif typ=='reply':
@@ -930,6 +1275,8 @@ def run(body:Run):
                     output=stock_sheet['resumen']
                 elif isinstance(previous,dict) and 'amount' in previous and 'concept' in previous:
                     output=f"Gasto registrado: {previous['concept']}, importe {previous['amount']}, fecha {previous['date']}."
+                elif isinstance(previous,dict) and 'ingresos' in previous and 'egresos' in previous:
+                    output=f"{previous['title'] or 'Corte Diario'}: {previous['count']} movimientos · Ingresos: ${previous['ingresos']} MXN · Egresos: ${previous['egresos']} MXN · Balance neto: ${previous['balance']} MXN."
                 elif isinstance(previous,dict) and 'groups' in previous:
                     output=f"{previous['title'] or 'Informe de gastos'}: {previous['count']} gastos, total {previous['total']}."
                 elif isinstance(previous,dict):
@@ -953,6 +1300,35 @@ def run(body:Run):
                     c.execute('INSERT INTO records VALUES(?,?,?,?,?)',(r_id,r_date,r_concept,r_category,r_amount))
                     if pending_collection!='expenses' or set(pending.keys())!={'date','concept','category','amount'}:
                         c.execute('INSERT OR REPLACE INTO record_meta VALUES(?,?,?)',(r_id,pending_collection,json.dumps(pending,ensure_ascii=False)))
+                    if pending_stock_sync:
+                        inv_col=pending_stock_sync['collection']
+                        mat_q=str(pending.get('material') or '').strip()
+                        try:
+                            qty_val=int(float(str(pending.get('cantidad') or '0').replace(',','.')))
+                        except ValueError:
+                            qty_val=0
+                        if mat_q and mat_q.lower()!='general' and qty_val>0:
+                            tipo_val=str(pending.get('tipo') or 'Egreso').strip().lower()
+                            delta=qty_val if tipo_val=='egreso' else -qty_val
+                            inv_rows=c.execute('SELECT r.id, r.concept, rm.data FROM records r JOIN record_meta rm ON rm.id=r.id WHERE rm.collection=?',(inv_col,)).fetchall()
+                            mat_norm=_strip_accents(mat_q)
+                            for ir in inv_rows:
+                                idata=json.loads(ir['data'])
+                                pname=str(idata.get('producto') or idata.get('material') or ir['concept'] or '')
+                                pnorm=_strip_accents(pname)
+                                if mat_norm==pnorm or mat_norm in pnorm or pnorm in mat_norm:
+                                    prev_qty=int(float(str(idata.get('existencias') or 0)))
+                                    min_qty=int(float(str(idata.get('minimo') or 0)))
+                                    next_qty=max(0,prev_qty+delta)
+                                    next_status='Agotado' if next_qty==0 else ('Bajo stock' if next_qty<=min_qty else 'Disponible')
+                                    idata['existencias']=next_qty
+                                    idata['estado']=next_status
+                                    c.execute('UPDATE record_meta SET data=? WHERE id=?',(json.dumps(idata,ensure_ascii=False),ir['id']))
+                                    stock_info={'producto':pname,'anterior':prev_qty,'delta':delta,'nuevo':next_qty,'estado':next_status,'unidad':str(idata.get('unidad','piezas'))}
+                                    result['stock_update']=stock_info
+                                    sign='+' if delta>0 else ''
+                                    result['reply']=(result.get('reply','')+f"\n📦 Inventario actualizado: {pname} ({prev_qty} → {next_qty} {stock_info['unidad']}, {sign}{delta} · {next_status})").strip()
+                                    break
                     c.execute('UPDATE confirmations SET committed=1 WHERE run_id=?',(body.run_id,))
     except (ValueError,TypeError,KeyError,sqlite3.Error) as exc:
         result['status']='error'; result['error']=str(exc); steps.append({'node_id':ident,'status':'error','output':str(exc)})
