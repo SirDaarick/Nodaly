@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ReactFlow, ReactFlowProvider, useReactFlow, useNodesInitialized, Position, Background, Controls, addEdge, applyNodeChanges, applyEdgeChanges, type Node, type Edge, type NodeChange, type EdgeChange, type Connection } from '@xyflow/react';
-import { Bell, BookOpen, Check, ChevronDown, CircleHelp, Database, Download, Eye, EyeOff, FileText, Lock, MessageCircle, Phone, Play, Presentation, Plus, Save, Search, Send, Shield, SlidersHorizontal, Sparkles, Trash2, Upload, X, Zap } from 'lucide-react';
+import { Bell, BookOpen, Check, ChevronDown, CircleHelp, Copy, Database, Download, Eye, EyeOff, FilePlus2, FileText, FolderOpen, Keyboard, Layers, Lock, MessageCircle, Phone, Play, Presentation, Plus, Save, Search, Send, Shield, SlidersHorizontal, Sparkles, Trash2, Upload, X, Zap } from 'lucide-react';
 import '@xyflow/react/dist/style.css';
 import './style.css';
 import {
@@ -140,6 +140,45 @@ const ariaLabels = {
   'handle.ariaLabel': 'Punto de conexión',
 };
 const meta = (type: Kind) => kinds.find(k => k.type === type)!;
+const AGENT_MODE_LABELS: Record<string, string> = {
+  answer: 'Responder',
+  extract: 'Extraer datos',
+  query: 'Consultar registros',
+  route: 'Enrutar / clasificar',
+  summarize: 'Resumen',
+};
+function nodeSubtitle(n: FlowNode, step?: Step): string {
+  if (step) return displayStatus(step.status);
+  const c = n.data.config || {};
+  if (n.type === 'message') {
+    const tg = Boolean(c.telegram_active);
+    const ac = normalizeAccessControl(c.access_control).enabled;
+    if (tg && ac) return 'Telegram activo · Roles';
+    if (tg) return 'Telegram activo';
+    if (ac) return 'Control de acceso';
+  }
+  if (n.type === 'knowledge') {
+    const count = Array.isArray(c.document_ids) ? c.document_ids.length : 0;
+    return count ? `${count} ${count === 1 ? 'doc conectado' : 'docs conectados'}` : 'Sin documentos';
+  }
+  if (n.type === 'agent') {
+    return AGENT_MODE_LABELS[String(c.mode ?? 'answer')] || meta(n.type).description;
+  }
+  if (n.type === 'register' || n.type === 'query') {
+    return `Tabla: ${String(c.collection || 'expenses')}`;
+  }
+  return meta(n.type).description;
+}
+function primaryModalForNode(type: Kind): 'telegram' | 'knowledge' | 'agent_instructions' | 'inventory_table' | null {
+  if (type === 'message') return 'telegram';
+  if (type === 'knowledge') return 'knowledge';
+  if (type === 'agent') return 'agent_instructions';
+  if (type === 'inventory') return 'inventory_table';
+  return null;
+}
+function closeOnBackdrop(e: React.MouseEvent<HTMLDialogElement>, closeFn: () => void) {
+  if (e.target === e.currentTarget) closeFn();
+}
 function FitCanvas({ version, container }: { version: number; container: React.RefObject<HTMLDivElement> }) {
   const { fitView } = useReactFlow();
   const ready = useNodesInitialized();
@@ -164,9 +203,12 @@ function App() {
   const [selected, setSelected] = useState(''); const [message, setMessage] = useState(''); const [lastSubmittedMessage, setLastSubmittedMessage] = useState('');
   const [docs, setDocs] = useState<Doc[]>([]); const [records, setRecords] = useState<RecordItem[]>([]);
   const [mode, setMode] = useState('connecting'); const [error, setError] = useState(''); const [notice, setNotice] = useState('');
+  const [dirty, setDirty] = useState(false);
   const [run, setRun] = useState<Run | null>(null); const [busy, setBusy] = useState(false); const [running, setRunning] = useState(false);
   const [tab, setTab] = useState<'chat'|'test'|'records'|'notifications'>('chat');
   const [chatHistory, setChatHistory] = useState<ChatEntry[]>([]);
+  const [copiedMsgId, setCopiedMsgId] = useState('');
+  const chatInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const [notifications, setNotifications] = useState<OwnerNotification[]>(() => {
     try {
       const raw = window.localStorage.getItem(NOTIFICATIONS_KEY);
@@ -177,6 +219,8 @@ function App() {
   type ConfigModalKind = null | 'telegram' | 'access' | 'knowledge' | 'agent_instructions' | 'inventory_table';
   const [configModal, setConfigModal] = useState<ConfigModalKind>(null);
   const [showTgToken, setShowTgToken] = useState(false);
+  const [flowPickerTab, setFlowPickerTab] = useState<'templates' | 'saved'>('templates');
+  const [flowSearch, setFlowSearch] = useState('');
   const [backendUrl, setBackendUrl] = useState<string>(() => getInitialBackendUrl());
   const [backendInput, setBackendInput] = useState<string>(() => getInitialBackendUrl());
   const [recordsFilter, setRecordsFilter] = useState<string>('all');
@@ -192,6 +236,9 @@ function App() {
   const configDialog = useRef<HTMLDialogElement>(null);
   const docDialog = useRef<HTMLDialogElement>(null);
   const ngrokDialog = useRef<HTMLDialogElement>(null);
+  const flowPickerDialog = useRef<HTMLDialogElement>(null);
+  const helpDialog = useRef<HTMLDialogElement>(null);
+  const saveRef = useRef<() => Promise<void>>(async () => {});
   const [presentationOpen, setPresentationOpen] = useState(false);
   const current = nodes.find(n => n.id === selected);
   const messageNode = nodes.find(n => n.type === 'message');
@@ -232,6 +279,21 @@ function App() {
     }
   }, [chatHistory, tab]);
   useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 4500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (!busy && nodes.length > 0) void saveRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [busy, nodes.length]);
+  useEffect(() => {
     setConfigModal(null);
     setShowTgToken(false);
   }, [selected]);
@@ -262,9 +324,25 @@ function App() {
     setTgStatus('');
     setNotice('');
     setError('');
+    setDirty(false);
   }
-  function addNode(type: Kind) { const id = `${type}-${crypto.randomUUID()}`; const item = meta(type); setNodes(ns => [...ns, {id, type, position: {x: 100 + (ns.length % 4)*210, y: 100 + Math.floor(ns.length / 4)*150}, data: {label:item.label, config:defaultConfig(type)}}]); setSelected(id); setRun(null); }
-  function updateConfig(key: string, value: unknown) { setNodes(ns => ns.map(n => n.id === selected ? {...n, data: {...n.data, config: {...n.data.config, [key]: value}}} : n)); setRun(null); }
+  function createBlankFlow() {
+    load({ id: '', name: 'Nuevo flujo', nodes: [], edges: [], message: '' }, false);
+    setNotice('Lienzo limpio listo. Agrega nodos desde la biblioteca.');
+  }
+  function addNode(type: Kind) { const id = `${type}-${crypto.randomUUID()}`; const item = meta(type); setNodes(ns => [...ns, {id, type, position: {x: 100 + (ns.length % 4)*210, y: 100 + Math.floor(ns.length / 4)*150}, data: {label:item.label, config:defaultConfig(type)}}]); setSelected(id); setRun(null); setDirty(true); }
+  function duplicateNode(id: string) {
+    const src = nodes.find(n => n.id === id);
+    if (!src) return;
+    const copyId = `${src.type}-${crypto.randomUUID()}`;
+    const copyLabel = `${displayLabel(src.data.label)} (copia)`;
+    const clonedConfig = JSON.parse(JSON.stringify(src.data.config || {})) as Config;
+    setNodes(ns => [...ns, { ...src, id: copyId, position: { x: src.position.x + 36, y: src.position.y + 36 }, data: { label: copyLabel, config: clonedConfig } }]);
+    setSelected(copyId);
+    setRun(null);
+    setDirty(true);
+  }
+  function updateConfig(key: string, value: unknown) { setNodes(ns => ns.map(n => n.id === selected ? {...n, data: {...n.data, config: {...n.data.config, [key]: value}}} : n)); setRun(null); setDirty(true); }
   const onNodesChange = useCallback((changes: NodeChange[]) => {
     setMeasurements(current => updateDimensions(current, changes));
     setNodes(ns => {
@@ -274,10 +352,10 @@ function App() {
     });
     const removed = changes.filter(c => c.type === 'remove').map(c => c.id);
     if (removed.length) { setEdges(es => es.filter(e => !removed.includes(e.source) && !removed.includes(e.target))); setSelected(s => removed.includes(s) ? '' : s); }
-    if (changes.some(c => c.type !== 'select' && c.type !== 'dimensions')) setRun(null);
+    if (changes.some(c => c.type !== 'select' && c.type !== 'dimensions')) { setRun(null); setDirty(true); }
   }, []);
-  const onEdgesChange = useCallback((changes: EdgeChange[]) => { setEdges(es => applyEdgeChanges(changes, es as Edge[]) as FlowEdge[]); if (changes.some(c => c.type === 'remove')) setRun(null); }, []);
-  const onConnect = useCallback((connection: Connection) => { setEdges(es => addEdge(connection, es as Edge[]) as FlowEdge[]); setRun(null); }, []);
+  const onEdgesChange = useCallback((changes: EdgeChange[]) => { setEdges(es => applyEdgeChanges(changes, es as Edge[]) as FlowEdge[]); if (changes.some(c => c.type === 'remove')) { setRun(null); setDirty(true); } }, []);
+  const onConnect = useCallback((connection: Connection) => { setEdges(es => addEdge(connection, es as Edge[]) as FlowEdge[]); setRun(null); setDirty(true); }, []);
 
   async function save() {
     setBusy(true);
@@ -287,6 +365,7 @@ function App() {
       await api<Flow>(`/workflows/${id}`, { ...json({ name, nodes, edges }), method: 'PUT' }, backendUrl);
       setFlowId(id);
       await refreshFlows();
+      setDirty(false);
       setNotice(backendUrl ? 'Flujo guardado en tu backend local (SQLite).' : 'Flujo y nodos guardados en este navegador.');
     } catch (e) {
       setError((e as Error).message);
@@ -294,6 +373,7 @@ function App() {
       setBusy(false);
     }
   }
+  saveRef.current = save;
 
   function pushNotification(entry: Omit<OwnerNotification, 'id' | 'time'>) {
     const nextItem: OwnerNotification = { ...entry, id: crypto.randomUUID(), time: nowTime() };
@@ -876,7 +956,12 @@ function App() {
                       ? ['Muestra todos los gastos', 'Gastos de hoy en alimentación', 'Corte de insumos']
                       : ['¿Qué tacos tienen y cuánto cuestan?', '¿Hay refresco en inventario?', '¿Qué promociones tienen y qué productos están agotados?'];
 
-  const displayed: Node[] = nodes.map(n => { const m = meta(n.type); const step = run?.steps.find(s => s.node_id === n.id); return {id:n.id, type:'default', position:n.position, measured:measurements[n.id], sourcePosition:Position.Right, targetPosition:Position.Left, data:{label:<div className="flow-node"><span className={`node-icon ${m.color}`}>{m.icon}</span><span className="node-copy"><strong>{displayLabel(n.data.label)}</strong><small>{step ? displayStatus(step.status) : m.description}</small></span><span className={`node-status ${step?.status || ''}`}>{step ? (step.status === 'completed' ? '✓' : '!') : '·'}</span></div>}, className:`canvas-node ${selected === n.id ? 'is-selected' : ''} ${running ? 'is-running' : ''}`}; });
+  const displayed: Node[] = nodes.map(n => { const m = meta(n.type); const step = run?.steps.find(s => s.node_id === n.id); return {id:n.id, type:'default', position:n.position, measured:measurements[n.id], sourcePosition:Position.Right, targetPosition:Position.Left, data:{label:<div className="flow-node"><span className={`node-icon ${m.color}`}>{m.icon}</span><span className="node-copy"><strong>{displayLabel(n.data.label)}</strong><small>{nodeSubtitle(n, step)}</small></span><span className={`node-status ${step?.status || ''}`}>{step ? (step.status === 'completed' ? '✓' : '!') : '·'}</span></div>}, className:`canvas-node ${selected === n.id ? 'is-selected' : ''} ${running ? 'is-running' : ''}`}; });
+  const openFlowPicker = (initialTab: 'templates' | 'saved' = 'templates') => {
+    setFlowPickerTab(initialTab);
+    setFlowSearch('');
+    flowPickerDialog.current?.showModal();
+  };
   return <div className="app-shell">
     <header className="topbar">
       <img className="studio-logo" src="/brand/nodaly.webp" alt="Nodaly" width="149" height="40"/>
@@ -886,11 +971,11 @@ function App() {
         <button className="button secondary" onClick={() => { setBackendInput(backendUrl); ngrokDialog.current?.showModal(); }}><Database size={15} aria-hidden="true"/> {backendUrl ? 'Backend conectado' : 'Conectar ngrok'}</button>
         <button className="button secondary" onClick={() => { presentationDialog.current?.showModal(); setPresentationOpen(true); }}><Presentation size={16} aria-hidden="true"/> Presentación</button>
         <span className={`mode ${mode}`}><i/> {backendUrl ? (mode === 'live' ? 'Backend local + IA' : mode === 'offline' ? 'Backend desconectado' : 'Backend local (ngrok)') : mode === 'showcase' ? (run?.used_llm ? 'OpenRouter conectado' : 'En navegador (Vercel)') : mode === 'demo' ? 'Modo de demostración local' : mode === 'live' ? 'Modo de IA en vivo' : mode === 'offline' ? 'Servidor desconectado' : 'Conectando'}</span>
-        <button className="icon-button help" title="Cómo usar" onClick={() => setNotice('Conecta tus nodos, sube un PDF o Excel en Base de conocimiento, guarda tu flujo si lo editas y conversa en el chat simulado tipo WhatsApp.')}><CircleHelp size={19}/></button>
+        <button className="icon-button help" title="Guía rápida y atajos" aria-label="Guía rápida y atajos" onClick={() => helpDialog.current?.showModal()}><CircleHelp size={19}/></button>
       </div>
     </header>
 
-    <dialog ref={ngrokDialog} className="doc-dialog" aria-labelledby="ngrok-title">
+    <dialog ref={ngrokDialog} className="doc-dialog" aria-labelledby="ngrok-title" onClick={e => closeOnBackdrop(e, () => ngrokDialog.current?.close())}>
       <div className="doc-dialog-body">
         <header className="doc-dialog-head">
           <div>
@@ -948,7 +1033,7 @@ function App() {
       </div>
     </dialog>
 
-    <dialog ref={presentationDialog} className="presentation-dialog" aria-labelledby="presentation-title" onClose={() => setPresentationOpen(false)}>
+    <dialog ref={presentationDialog} className="presentation-dialog" aria-labelledby="presentation-title" onClose={() => setPresentationOpen(false)} onClick={e => closeOnBackdrop(e, () => presentationDialog.current?.close())}>
       <div className="presentation-content">
         <header className="presentation-toolbar">
           <h2 id="presentation-title">Presentación de Nodaly</h2>
@@ -963,6 +1048,7 @@ function App() {
       className={`doc-dialog config-dialog ${configModal === 'access' || configModal === 'knowledge' || configModal === 'inventory_table' ? 'wide' : 'medium'}`}
       aria-labelledby="config-modal-title"
       onClose={() => setConfigModal(null)}
+      onClick={e => closeOnBackdrop(e, () => setConfigModal(null))}
     >
       {current && configModal && (
         <NodeConfigModal
@@ -986,7 +1072,7 @@ function App() {
       )}
     </dialog>
 
-    <dialog ref={docDialog} className="doc-dialog" aria-labelledby="doc-preview-title" onClose={() => setPreviewDoc(null)}>
+    <dialog ref={docDialog} className="doc-dialog" aria-labelledby="doc-preview-title" onClose={() => setPreviewDoc(null)} onClick={e => closeOnBackdrop(e, () => docDialog.current?.close())}>
       {previewDoc && (
         <div className="doc-dialog-body">
           <header className="doc-dialog-head">
@@ -1023,6 +1109,138 @@ function App() {
       )}
     </dialog>
 
+    <dialog ref={flowPickerDialog} className="doc-dialog config-dialog wide" aria-labelledby="flow-picker-title" onClick={e => closeOnBackdrop(e, () => flowPickerDialog.current?.close())}>
+      <div className="doc-dialog-body">
+        <header className="doc-dialog-head">
+          <div>
+            <span className="section-kicker">GALERÍA DE FLUJOS</span>
+            <h2 id="flow-picker-title">Plantillas y flujos guardados</h2>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => { createBlankFlow(); flowPickerDialog.current?.close(); }}
+            >
+              <FilePlus2 size={14}/> Nuevo flujo
+            </button>
+            <button className="icon-button" aria-label="Cerrar" onClick={() => flowPickerDialog.current?.close()}><X size={20}/></button>
+          </div>
+        </header>
+        <div className="doc-dialog-content">
+          <div className="kb-toolbar">
+            <div className="kb-tabs" role="tablist" aria-label="Tipo de flujos">
+              <button type="button" role="tab" aria-selected={flowPickerTab === 'templates'} className={flowPickerTab === 'templates' ? 'active' : ''} onClick={() => setFlowPickerTab('templates')}>
+                <Sparkles size={14}/> Plantillas ({templates.length})
+              </button>
+              <button type="button" role="tab" aria-selected={flowPickerTab === 'saved'} className={flowPickerTab === 'saved' ? 'active' : ''} onClick={() => setFlowPickerTab('saved')}>
+                <Layers size={14}/> Guardados ({flows.length})
+              </button>
+            </div>
+            <label className="kb-search" aria-label="Buscar flujos">
+              <Search size={14}/>
+              <input
+                type="search"
+                value={flowSearch}
+                onChange={e => setFlowSearch(e.target.value)}
+                placeholder="Buscar por nombre o descripción…"
+              />
+              {flowSearch && (
+                <button type="button" className="icon-button" style={{ padding: '2px' }} aria-label="Limpiar búsqueda" onClick={() => setFlowSearch('')}>
+                  <X size={13}/>
+                </button>
+              )}
+            </label>
+          </div>
+
+          {(() => {
+            const list = flowPickerTab === 'templates' ? templates : flows;
+            const q = flowSearch.trim().toLowerCase();
+            const filtered = list.filter(f =>
+              !q ||
+              displayLabel(f.name).toLowerCase().includes(q) ||
+              (f.description || '').toLowerCase().includes(q),
+            );
+            if (!filtered.length) {
+              return (
+                <div className="kb-empty">
+                  {list.length === 0
+                    ? 'Aún no tienes flujos guardados. Edita una plantilla o crea uno nuevo y pulsa Guardar.'
+                    : 'Ningún flujo coincide con tu búsqueda.'}
+                </div>
+              );
+            }
+            return (
+              <div className="doc-grid-scroll" style={{ maxHeight: '360px' }}>
+                <div className="flow-grid">
+                  {filtered.map(f => {
+                    const isSaved = flowPickerTab === 'saved';
+                    const isCurrent = isSaved ? flowId === f.id : (!flowId && displayLabel(name) === displayLabel(f.name));
+                    const isTgActive = isSaved && (tgBots.some(b => b.workflow_id === f.id && b.active === 1) || Boolean(f.nodes.find(n => n.type === 'message')?.data.config?.telegram_active));
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        className={`flow-card ${isCurrent ? 'is-current' : ''}`}
+                        onClick={() => { load(f, isSaved); flowPickerDialog.current?.close(); }}
+                      >
+                        <div className="flow-card-head">
+                          <strong>{displayLabel(f.name)}</strong>
+                          {isCurrent && <span className="summary-pill">Activo</span>}
+                        </div>
+                        {f.description && <p className="flow-card-desc">{f.description}</p>}
+                        <div className="flow-card-meta">
+                          <span className="summary-pill">{f.nodes.length} nodos</span>
+                          {isTgActive && <span className="summary-pill is-ok">Telegram activo</span>}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+      </div>
+    </dialog>
+
+    <dialog ref={helpDialog} className="doc-dialog config-dialog medium" aria-labelledby="help-dialog-title" onClick={e => closeOnBackdrop(e, () => helpDialog.current?.close())}>
+      <div className="doc-dialog-body">
+        <header className="doc-dialog-head">
+          <div>
+            <span className="section-kicker">GUÍA DEL ESTUDIO</span>
+            <h2 id="help-dialog-title">Cómo usar Nodaly y atajos</h2>
+          </div>
+          <button className="icon-button" aria-label="Cerrar" onClick={() => helpDialog.current?.close()}><X size={20}/></button>
+        </header>
+        <div className="doc-dialog-content">
+          <div className="help-steps">
+            <div className="help-step">
+              <strong>1. Arma o elige tu flujo</strong>
+              <p>Abre <b>Flujos</b> para cargar una plantilla de negocio, o agrega nodos desde la biblioteca izquierda y conéctalos en el lienzo.</p>
+            </div>
+            <div className="help-step">
+              <strong>2. Configura cada nodo</strong>
+              <p>Haz clic en un nodo para ver sus opciones en el inspector, o <b>doble clic</b> sobre el nodo para abrir su editor amplio.</p>
+            </div>
+            <div className="help-step">
+              <strong>3. Prueba y conecta Telegram</strong>
+              <p>Usa el simulador tipo WhatsApp con las sugerencias rápidas, y cuando esté listo activa tu token de Telegram desde el nodo <b>Recibir mensaje</b>.</p>
+            </div>
+          </div>
+          <div>
+            <div className="subblock-head"><strong><Keyboard size={14}/> Atajos de teclado</strong></div>
+            <div className="kbd-list">
+              <div><span>Guardar flujo</span><kbd className="kbd-key">Ctrl + S</kbd></div>
+              <div><span>Abrir editor del nodo</span><kbd className="kbd-key">Doble clic</kbd></div>
+              <div><span>Eliminar nodo o conexión</span><kbd className="kbd-key">Supr / Backspace</kbd></div>
+              <div><span>Cerrar ventana modal</span><kbd className="kbd-key">Esc</kbd></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
     <nav className="studio-shortcuts" aria-label="Secciones del estudio"><a href="#lienzo">Lienzo</a><a href="#biblioteca">Nodos</a><a href="#inspector">Inspector</a><a href="#pruebas">Pruebas</a></nav>
     <main className="workspace">
       <aside id="biblioteca" className={`library panel ${busy ? 'editing-disabled' : ''}`} aria-disabled={busy}>
@@ -1035,20 +1253,72 @@ function App() {
       <section className="center">
         <div id="lienzo" className="canvas-toolbar">
           <div>
-            <div className="breadcrumb"><label htmlFor="flow-name">Nombre del flujo</label></div>
-            <input id="flow-name" aria-label="Nombre del flujo" className="workflow-name" disabled={busy} value={displayLabel(name)} onChange={e=>setName(e.target.value)} />
+            <div className="breadcrumb">
+              <label htmlFor="flow-name">Nombre del flujo</label>
+              {dirty && <span className="unsaved-badge">Sin guardar</span>}
+            </div>
+            <input id="flow-name" aria-label="Nombre del flujo" className="workflow-name" disabled={busy} value={displayLabel(name)} onChange={e=>{ setName(e.target.value); setDirty(true); }} />
           </div>
           <div className="toolbar-actions">
-            <label className="select-wrap"><span className="sr-only">Elegir una plantilla</span><select disabled={busy} value="" onChange={e=>{const f=templates.find(t=>t.id===e.target.value); if(f) load(f,false);}}><option value="">Plantillas</option>{templates.map(t=><option key={t.id} value={t.id}>{displayLabel(t.name)}</option>)}</select><ChevronDown size={15}/></label>
-            <label className="select-wrap"><span className="sr-only">Abrir flujo guardado</span><select disabled={busy} value="" onChange={e=>{const f=flows.find(t=>t.id===e.target.value); if(f) load(f,true);}}><option value="">Guardados ({flows.length})</option>{flows.map(f=>{const isTgActive = tgBots.some(b => b.workflow_id === f.id && b.active === 1) || Boolean(f.nodes.find(n => n.type === 'message')?.data.config?.telegram_active); return <option key={f.id} value={f.id}>{isTgActive ? '🟢 [TG] ' : ''}{displayLabel(f.name)}</option>;})}</select><ChevronDown size={15}/></label>
-            <button className="button secondary" onClick={save} disabled={busy || !nodes.length}><Save size={16}/> Guardar</button>
-            <button className="button primary" onClick={()=>execute()} disabled={busy || !nodes.length || !message.trim()}><Play size={15} fill="currentColor"/> {running ? 'Ejecutando…' : 'Probar'}</button>
+            <button type="button" className="button secondary" disabled={busy} onClick={() => openFlowPicker('templates')}><FolderOpen size={15}/> Flujos</button>
+            <button className="button secondary" onClick={save} disabled={busy || !nodes.length}><Save size={16}/> Guardar{dirty && <span className="save-dot" aria-hidden="true"/>}</button>
+            <button
+              className="button primary"
+              disabled={busy || !nodes.length}
+              onClick={() => {
+                if (message.trim()) {
+                  void execute();
+                } else {
+                  setTab('chat');
+                  setNotice('Escribe un mensaje o elige una sugerencia para probar tu flujo.');
+                  document.getElementById('pruebas')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                  requestAnimationFrame(() => chatInputRef.current?.focus());
+                }
+              }}
+            >
+              <Play size={15} fill="currentColor"/> {running ? 'Ejecutando…' : 'Probar'}
+            </button>
           </div>
         </div>
 
         <div className="canvas-wrap" ref={canvasRef}>
-          <div className="canvas-caption"><span className="live-dot"/> Tu lienzo <span className="caption-detail">· Arrastra para mover y conecta los puntos</span></div>
-          <ReactFlow ariaLabelConfig={ariaLabels} nodes={displayed} edges={edges.map(edge => ({...edge, animated: running, ariaLabel: `Conexión de ${displayLabel(nodes.find(n => n.id === edge.source)?.data.label || edge.source)} a ${displayLabel(nodes.find(n => n.id === edge.target)?.data.label || edge.target)}`})) as Edge[]} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} onNodeClick={(_,n)=>setSelected(n.id)} onPaneClick={()=>setSelected('')} nodesDraggable={!busy} nodesConnectable={!busy} elementsSelectable={!busy} deleteKeyCode={busy ? null : ['Backspace','Delete']} minZoom={0.2}><FitCanvas version={fitVersion} container={canvasRef}/><Background gap={24} size={1.3} color="#c7c2d8"/><Controls showInteractive={false}/></ReactFlow>
+          <div className="canvas-caption"><span className="live-dot"/> Tu lienzo <span className="caption-detail">· Arrastra para mover, conecta puntos o haz doble clic para editar</span></div>
+          {nodes.length === 0 && (
+            <div className="canvas-empty">
+              <Sparkles size={26}/>
+              <strong>Tu lienzo está vacío</strong>
+              <p>Elige una plantilla lista para usar o agrega tu primer nodo desde la biblioteca izquierda.</p>
+              <div className="canvas-empty-actions">
+                <button type="button" className="button primary" onClick={() => openFlowPicker('templates')}><FolderOpen size={14}/> Explorar plantillas</button>
+                <button type="button" className="button secondary" onClick={() => addNode('message')}><Plus size={14}/> Agregar Recibir mensaje</button>
+              </div>
+            </div>
+          )}
+          <ReactFlow
+            ariaLabelConfig={ariaLabels}
+            nodes={displayed}
+            edges={edges.map(edge => ({...edge, animated: running, ariaLabel: `Conexión de ${displayLabel(nodes.find(n => n.id === edge.source)?.data.label || edge.source)} a ${displayLabel(nodes.find(n => n.id === edge.target)?.data.label || edge.target)}`})) as Edge[]}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onConnect={onConnect}
+            onNodeClick={(_,n)=>setSelected(n.id)}
+            onNodeDoubleClick={(_, n) => {
+              setSelected(n.id);
+              const target = nodes.find(item => item.id === n.id);
+              if (target) {
+                const modal = primaryModalForNode(target.type);
+                if (modal) setConfigModal(modal);
+              }
+            }}
+            onPaneClick={()=>setSelected('')}
+            nodesDraggable={!busy}
+            nodesConnectable={!busy}
+            elementsSelectable={!busy}
+            deleteKeyCode={busy ? null : ['Backspace','Delete']}
+            minZoom={0.2}
+          >
+            <FitCanvas version={fitVersion} container={canvasRef}/><Background gap={24} size={1.3} color="#c7c2d8"/><Controls showInteractive={false}/>
+          </ReactFlow>
           <div className="canvas-footer"><span><span className="live-dot"/> {nodes.length} nodos</span><span>{edges.length} conexiones</span></div>
         </div>
 
@@ -1077,15 +1347,21 @@ function App() {
                   <strong>{displayLabel(name)} · Bot</strong>
                   <small>{running ? 'escribiendo…' : run?.used_llm ? `en línea · OpenRouter (${run.llm_model})` : 'en línea · conectado al flujo'}</small>
                 </div>
-                <div className="wa-chips">
-                  {quickPrompts.map(q => (
-                    <button key={q} className="wa-chip" disabled={busy || !nodes.length} onClick={() => execute(false, q)}>{useStockMessage ? 'Probar con datos de ejemplo' : q}</button>
-                  ))}
-                </div>
                 {chatHistory.length > 0 && (
-                  <button className="wa-clear" onClick={() => { setChatHistory([]); setSimPin(''); setSimPendingMsg(''); setSimPinInput(''); }} title="Limpiar chat">Limpiar</button>
+                  <button className="wa-clear" style={{ marginLeft: 'auto' }} onClick={() => { setChatHistory([]); setSimPin(''); setSimPendingMsg(''); setSimPinInput(''); }} title="Limpiar chat">Limpiar</button>
                 )}
               </div>
+
+              {quickPrompts.length > 0 && (
+                <div className="wa-suggestions" aria-label="Sugerencias rápidas">
+                  <span className="wa-suggestions-label">Sugerencias:</span>
+                  {quickPrompts.map(q => (
+                    <button key={q} type="button" className="wa-suggestion-chip" title={q} disabled={busy || !nodes.length} onClick={() => execute(false, q)}>
+                      {useStockMessage ? 'Probar con datos de ejemplo' : q}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {accessConfig.enabled && (
                 <div className="wa-identity-bar">
@@ -1263,7 +1539,25 @@ function App() {
                             )}
                           </div>
                         )}
-                        <span className="wa-meta">{item.time}{item.sender === 'user' ? ' ✓✓' : ''}</span>
+                        <span className="wa-meta">
+                          {item.sender === 'bot' && (
+                            <button
+                              type="button"
+                              className="wa-copy-btn"
+                              title="Copiar respuesta"
+                              aria-label="Copiar respuesta"
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(item.text).then(() => {
+                                  setCopiedMsgId(item.id);
+                                  window.setTimeout(() => setCopiedMsgId(cur => (cur === item.id ? '' : cur)), 1800);
+                                }).catch(() => {});
+                              }}
+                            >
+                              {copiedMsgId === item.id ? <><Check size={10}/> Copiado</> : <><Copy size={10}/> Copiar</>}
+                            </button>
+                          )}
+                          <span>{item.time}{item.sender === 'user' ? ' ✓✓' : ''}</span>
+                        </span>
                       </div>
                     </div>
                   ))
@@ -1279,10 +1573,12 @@ function App() {
 
               <form className="wa-composer" onSubmit={e => { e.preventDefault(); execute(); }}>
                 {useStockMessage ? <textarea
+                  ref={el => { chatInputRef.current = el; }}
                   aria-label="Tabla de inventario" rows={3} maxLength={12000} disabled={busy}
                   value={message} onChange={e => setMessage(e.target.value)}
                   placeholder={'Producto;Existencias;Mínimo\nCafé;2;6'}
                 /> : <input
+                  ref={el => { chatInputRef.current = el; }}
                   aria-label="Mensaje de chat"
                   disabled={busy || !nodes.length}
                   value={message}
@@ -1480,7 +1776,7 @@ function App() {
         {current ? <>
           <div className="selected-card"><span className={`node-icon ${meta(current.type).color}`}>{meta(current.type).icon}</span><div><strong>{displayLabel(current.data.label)}</strong><small>{meta(current.type).description}</small></div><span className="selected-dot"/></div>
           <div className="settings">
-            <label>Nombre del nodo<input value={displayLabel(current.data.label)} onChange={e=>setNodes(ns=>ns.map(n=>n.id===selected?{...n,data:{...n.data,label:e.target.value}}:n))}/></label>
+            <label>Nombre del nodo<input value={displayLabel(current.data.label)} onChange={e=>{ setNodes(ns=>ns.map(n=>n.id===selected?{...n,data:{...n.data,label:e.target.value}}:n)); setDirty(true); }}/></label>
             <p className="settings-intro">{current.type === 'knowledge' ? 'Sube un PDF, Excel, Markdown (.md) o vincula registros guardados.' : current.type === 'agent' ? 'Elige la tarea, el modelo de OpenRouter y las instrucciones del agente.' : 'Personaliza cómo funciona este paso en tu flujo.'}</p>
             <Settings
               node={current}
@@ -1493,7 +1789,10 @@ function App() {
               tgStatus={tgStatus}
               onOpenModal={setConfigModal}
             />
-            <button className="delete-button" onClick={()=>{setNodes(ns=>ns.filter(n=>n.id!==selected));setEdges(es=>es.filter(e=>e.source!==selected&&e.target!==selected));setSelected('');setRun(null);}}><Trash2 size={15}/> Eliminar nodo</button>
+            <div className="inspector-actions">
+              <button type="button" className="duplicate-button" onClick={() => duplicateNode(selected)}><Copy size={14}/> Duplicar nodo</button>
+              <button className="delete-button" onClick={()=>{setNodes(ns=>ns.filter(n=>n.id!==selected));setEdges(es=>es.filter(e=>e.source!==selected&&e.target!==selected));setSelected('');setRun(null);setDirty(true);}}><Trash2 size={15}/> Eliminar nodo</button>
+            </div>
           </div>
         </> : <div className="empty-inspector"><span>✧</span><p>Selecciona un nodo en el lienzo para ver su configuración.</p></div>}
         <div className="inspector-foot"><BookOpen size={16}/><span>{showcase ? 'Tus flujos y archivos se guardan automáticamente en este navegador al pulsar Guardar.' : <>Los cambios se guardan al seleccionar <strong>Guardar</strong>.</>}</span></div>
