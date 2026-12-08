@@ -359,11 +359,12 @@ class API(unittest.TestCase):
             self.assertEqual(p1['processed'][0]['run']['status'],'awaiting_verification')
             self.assertIn('teléfono',p1['processed'][0]['reply'])
 
-        # 2) Spoofed contact (user_id != from.id) -> rejected!
-        u2='{"ok":true,"result":[{"update_id":202,"message":{"chat":{"id":777},"from":{"id":500,"username":"edani"},"contact":{"phone_number":"+525512345678","user_id":999}}}]}'.encode('utf-8')
-        with patch.object(application,'urlopen',side_effect=[TgResp(u2),TgResp(send_ok)]):
+        # 2) Spoofed contact (user_id != from.id or missing user_id) -> rejected!
+        u2='{"ok":true,"result":[{"update_id":202,"message":{"chat":{"id":777},"from":{"id":500,"username":"edani"},"contact":{"phone_number":"+525512345678","user_id":999}}},{"update_id":2021,"message":{"chat":{"id":777},"from":{"id":500,"username":"edani"},"contact":{"phone_number":"+525512345678"}}}]}'.encode('utf-8')
+        with patch.object(application,'urlopen',side_effect=[TgResp(u2),TgResp(send_ok),TgResp(send_ok)]):
             p2=self.c.post('/api/telegram/poll',json={'token':'123456:ABCDEF1234567890','offset':202,'nodes':t['nodes'],'edges':t['edges'],'workflow_id':'wf-tg'}).json()
             self.assertEqual(p2['processed'][0]['run']['status'],'access_denied')
+            self.assertEqual(p2['processed'][1]['run']['status'],'access_denied')
 
         # 3) Real contact -> verified phone, asks for 2-step PIN
         u3='{"ok":true,"result":[{"update_id":203,"message":{"chat":{"id":777},"from":{"id":500,"username":"edani"},"contact":{"phone_number":"+525512345678","user_id":500}}}]}'.encode('utf-8')

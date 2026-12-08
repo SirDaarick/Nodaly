@@ -916,6 +916,16 @@ export function createDemo() {
           if (cutMode) {
             addStep(node, 'Omitido (generando corte acumulado)', 'skipped');
             if (!order.slice(i + 1).some((n) => n.type === 'query')) {
+              const allowedCols = activeRole && activeRole.allowed_collections.length > 0
+                ? new Set(activeRole.allowed_collections.map((c) => c.toLowerCase()))
+                : null;
+              if (activeRole && allowedCols && !allowedCols.has(regCol.toLowerCase())) {
+                const deny = `Tu rol (${activeRole.name}) no tiene permiso para consultar registros de ${regCol}.`;
+                result.status = 'access_denied';
+                result.reply = deny;
+                addStep(node, deny, 'access_denied');
+                return result;
+              }
               const queried = queryExpenseRecords(records, { collection: regCol, period: 'all', category: '' }, previous);
               lastRows = queried;
               const rep = buildExpenseReport(queried, { title: `Corte de ${regCol}`, amount_field: 'amount', group_by: 'category' });

@@ -836,6 +836,10 @@ def run(body:Run):
                 if cut_mode:
                     steps.append({'node_id':ident,'status':'skipped','output':'Omitido (generando corte acumulado)'})
                     if not any(by[x]['type']=='query' for x in order[idx+1:]):
+                        allowed_cols={c.lower() for c in (active_role.get('allowed_collections') or [])} if active_role else set()
+                        if active_role and allowed_cols and reg_col.lower() not in allowed_cols:
+                            msg_deny=f"Tu rol ({active_role['name']}) no tiene permiso para consultar registros de {reg_col}."
+                            result['status']='access_denied'; result['reply']=msg_deny; steps.append({'node_id':ident,'status':'access_denied','output':msg_deny}); return result
                         queried=query_records({'collection':reg_col,'period':'all','category':''},previous)
                         last_rows=queried
                         rep=report(queried,{'title':f'Corte de {reg_col}','amount_field':'amount','group_by':'category'})
@@ -1050,7 +1054,7 @@ def _process_telegram_update(workflow_id:str,token:str,nodes:list[dict],edges:li
 
     if isinstance(contact,dict):
         contact_uid=str(contact.get('user_id') or '').strip()
-        if from_id and contact_uid!=from_id:
+        if not from_id or not contact_uid or contact_uid!=from_id:
             reply_text='Por seguridad debes compartir tu propio número de teléfono usando el botón de Telegram.'
             _tg_send(token,chat_id,reply_text,{'remove_keyboard':True})
             res={'run_id':rid,'status':'access_denied','mode':mode(),'steps':[],'reply':reply_text}

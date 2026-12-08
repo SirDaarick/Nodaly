@@ -616,7 +616,7 @@ function App() {
               runRes = { run_id: rid, status: 'completed', mode: 'showcase', steps: [], reply: replyText };
             } else if (contact) {
               const contactUid = contact.user_id !== undefined ? String(contact.user_id) : '';
-              if (fromId && contactUid !== fromId) {
+              if (!fromId || !contactUid || contactUid !== fromId) {
                 userLabel = '[Contacto rechazado]';
                 replyText = 'Por seguridad debes compartir tu propio número de teléfono usando el botón de Telegram.';
                 await sendTg(target.token, chatId, replyText, { remove_keyboard: true });
