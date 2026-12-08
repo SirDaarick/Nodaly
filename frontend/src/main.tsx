@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ReactFlow, ReactFlowProvider, useReactFlow, useNodesInitialized, Position, Background, Controls, addEdge, applyNodeChanges, applyEdgeChanges, type Node, type Edge, type NodeChange, type EdgeChange, type Connection } from '@xyflow/react';
-import { Bell, BookOpen, Check, ChevronDown, CircleHelp, Database, Download, Eye, EyeOff, FileText, Lock, MessageCircle, Phone, Play, Presentation, Plus, Save, Send, Shield, SlidersHorizontal, Sparkles, Trash2, Upload, X, Zap } from 'lucide-react';
+import { Bell, BookOpen, Check, ChevronDown, CircleHelp, Database, Download, Eye, EyeOff, FileText, Lock, MessageCircle, Phone, Play, Presentation, Plus, Save, Search, Send, Shield, SlidersHorizontal, Sparkles, Trash2, Upload, X, Zap } from 'lucide-react';
 import '@xyflow/react/dist/style.css';
 import './style.css';
 import {
@@ -1540,6 +1540,9 @@ function NodeConfigModal({
 }) {
   const c: Config = node.data.config;
   const value = (k: string) => String(c[k] ?? '');
+  const [kbTab, setKbTab] = useState<'docs' | 'text'>('docs');
+  const [docSearch, setDocSearch] = useState('');
+  const [docFilter, setDocFilter] = useState<'all' | 'excel' | 'pdf' | 'text' | 'selected'>('all');
 
   if (kind === 'telegram') {
     const token = value('telegram_token');
@@ -1799,42 +1802,164 @@ function NodeConfigModal({
 
   if (kind === 'knowledge') {
     const ids = (c.document_ids as string[]) || [];
+    const selectedDocs = ids.map(id => docs.find(d => d.id === id)).filter((d): d is Doc => Boolean(d));
+    const getExt = (dname: string) => {
+      const m = dname.toLowerCase().match(/\.([a-z0-9]+)$/);
+      return m ? m[1] : 'txt';
+    };
+    const getKindGroup = (dname: string): 'excel' | 'pdf' | 'text' => {
+      const ext = getExt(dname);
+      if (ext === 'xlsx' || ext === 'xls' || ext === 'csv') return 'excel';
+      if (ext === 'pdf') return 'pdf';
+      return 'text';
+    };
+    const formatSize = (chars: number) => (chars >= 1000 ? `${(chars / 1000).toFixed(1)}k car.` : `${chars} car.`);
+    const q = docSearch.trim().toLowerCase();
+    const filteredDocs = docs.filter(d => {
+      if (q && !d.name.toLowerCase().includes(q)) return false;
+      if (docFilter === 'selected') return ids.includes(d.id);
+      if (docFilter !== 'all') return getKindGroup(d.name) === docFilter;
+      return true;
+    });
+    const toggleDoc = (docId: string) => {
+      if (ids.includes(docId)) {
+        update('document_ids', ids.filter(id => id !== docId));
+      } else if (ids.length < 3) {
+        update('document_ids', [...ids, docId]);
+      }
+    };
+    const hasCustomText = Boolean(value('text').trim());
+
     return (
       <div className="doc-dialog-body">
         <header className="doc-dialog-head">
           <div>
             <span className="section-kicker">BASE DE CONOCIMIENTO</span>
-            <h2 id="config-modal-title">Documentos y texto de contexto</h2>
+            <h2 id="config-modal-title">Fuentes, documentos y texto</h2>
           </div>
           <button className="icon-button" aria-label="Cerrar" onClick={onClose}><X size={20}/></button>
         </header>
         <div className="doc-dialog-content">
-          <div className="modal-grid-2">
-            <section className="modal-col">
-              <div className="label-row"><strong>Documentos (PDF / Excel / CSV / MD / TXT)</strong><span>{ids.length}/3 activos</span></div>
-              <p className="field-help">Sube tu catálogo, menú o manual. Haz clic en el ojo para revisar el texto extraído.</p>
-              <label className="upload"><Upload size={17}/> Cargar PDF, Excel, MD o TXT<input type="file" accept=".pdf,.txt,.md,.markdown,.xlsx,.xls,.csv,application/pdf,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" disabled={busy} onChange={e => { upload(e.target.files?.[0]); e.target.value = ''; }}/></label>
-              <div className="documents">
-                {docs.map(d => (
-                  <div className="document" key={d.id}>
-                    <input aria-label={`Usar ${d.name}`} type="checkbox" checked={ids.includes(d.id)} disabled={!ids.includes(d.id) && ids.length >= 3} onChange={e => update('document_ids', e.target.checked ? [...ids, d.id] : ids.filter(id => id !== d.id))}/>
-                    <FileText size={16}/>
-                    <span title={d.name}>{d.name}<small>{d.text_length.toLocaleString()} caracteres</small></span>
-                    <button type="button" title="Ver contenido extraído" aria-label={`Ver ${d.name}`} onClick={() => inspectDoc(d.id)} disabled={busy}><Eye size={15}/></button>
-                    <button type="button" title="Eliminar documento" aria-label={`Eliminar ${d.name}`} onClick={() => removeDoc(d.id)} disabled={busy}><Trash2 size={15}/></button>
-                  </div>
-                ))}
-                {!docs.length && <p className="field-help">Aún no se han cargado documentos.</p>}
-              </div>
-            </section>
-            <section className="modal-col">
-              <label>Texto adicional y reglas de negocio
-                <textarea rows={12} value={value('text')} onChange={e => update('text', e.target.value)} placeholder="Pega aquí políticas, horarios, reglas o notas extra para tu asistente…"/>
-              </label>
-            </section>
+          <div className="kb-tabs" role="tablist">
+            <button type="button" role="tab" aria-selected={kbTab === 'docs'} className={kbTab === 'docs' ? 'active' : ''} onClick={() => setKbTab('docs')}>
+              <FileText size={14}/> Documentos ({ids.length}/3)
+            </button>
+            <button type="button" role="tab" aria-selected={kbTab === 'text'} className={kbTab === 'text' ? 'active' : ''} onClick={() => setKbTab('text')}>
+              <BookOpen size={14}/> Texto adicional {hasCustomText ? '· Activo' : ''}
+            </button>
           </div>
+
+          {kbTab === 'docs' ? (
+            <>
+              <div className="kb-selected-bar">
+                <span className="kb-selected-label">Conectados ({ids.length}/3):</span>
+                {selectedDocs.length ? (
+                  <div className="kb-selected-pills">
+                    {selectedDocs.map(d => (
+                      <span key={d.id} className="kb-sel-pill">
+                        <span className="kb-sel-name" title={d.name}>{d.name}</span>
+                        <button type="button" title="Ver contenido" aria-label={`Ver ${d.name}`} onClick={() => inspectDoc(d.id)}><Eye size={12}/></button>
+                        <button type="button" title="Quitar de este nodo" aria-label={`Quitar ${d.name}`} onClick={() => toggleDoc(d.id)}><X size={12}/></button>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="field-help">Selecciona hasta 3 archivos abajo para conectarlos.</span>
+                )}
+              </div>
+
+              <div className="kb-toolbar">
+                <div className="kb-search">
+                  <Search size={14}/>
+                  <input
+                    type="text"
+                    value={docSearch}
+                    onChange={e => setDocSearch(e.target.value)}
+                    placeholder="Buscar documento por nombre…"
+                    aria-label="Buscar documento"
+                  />
+                  {docSearch && (
+                    <button type="button" className="icon-button" aria-label="Limpiar búsqueda" onClick={() => setDocSearch('')}><X size={13}/></button>
+                  )}
+                </div>
+                <div className="kb-filters">
+                  {([
+                    ['all', `Todos (${docs.length})`],
+                    ['excel', 'Excel/CSV'],
+                    ['pdf', 'PDF'],
+                    ['text', 'MD/TXT'],
+                    ['selected', `Activos (${ids.length})`],
+                  ] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`kb-filter-pill ${docFilter === key ? 'active' : ''}`}
+                      onClick={() => setDocFilter(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <label className="button secondary kb-upload-btn">
+                  <Upload size={14}/> Subir archivo
+                  <input type="file" accept=".pdf,.txt,.md,.markdown,.xlsx,.xls,.csv,application/pdf,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" disabled={busy} onChange={e => { upload(e.target.files?.[0]); e.target.value = ''; }}/>
+                </label>
+              </div>
+
+              <div className="doc-grid-scroll">
+                {filteredDocs.length ? (
+                  <div className="doc-grid">
+                    {filteredDocs.map(d => {
+                      const isSel = ids.includes(d.id);
+                      const isLocked = !isSel && ids.length >= 3;
+                      const ext = getExt(d.name);
+                      const grp = getKindGroup(d.name);
+                      return (
+                        <div
+                          key={d.id}
+                          role="button"
+                          tabIndex={0}
+                          aria-pressed={isSel}
+                          aria-disabled={isLocked}
+                          className={`doc-card ${isSel ? 'is-selected' : ''} ${isLocked ? 'is-locked' : ''}`}
+                          onClick={() => !isLocked && toggleDoc(d.id)}
+                          onKeyDown={e => {
+                            if ((e.key === 'Enter' || e.key === ' ') && !isLocked) {
+                              e.preventDefault();
+                              toggleDoc(d.id);
+                            }
+                          }}
+                        >
+                          <span className={`doc-ext ${grp}`}>{ext.toUpperCase()}</span>
+                          <div className="doc-card-info">
+                            <strong title={d.name}>{d.name}</strong>
+                            <small>{formatSize(d.text_length)}</small>
+                          </div>
+                          <div className="doc-card-actions" onClick={e => e.stopPropagation()}>
+                            <button type="button" className="icon-button" title="Ver contenido extraído" aria-label={`Ver ${d.name}`} onClick={() => inspectDoc(d.id)} disabled={busy}><Eye size={14}/></button>
+                            <button type="button" className="icon-button" title="Eliminar documento" aria-label={`Eliminar ${d.name}`} onClick={() => removeDoc(d.id)} disabled={busy}><Trash2 size={14}/></button>
+                          </div>
+                          <span className={`doc-check ${isSel ? 'is-on' : ''}`}>{isSel ? <Check size={13}/> : ''}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="kb-empty">
+                    <p>{docs.length ? 'No hay documentos que coincidan con tu búsqueda o filtro.' : 'Aún no se han cargado documentos.'}</p>
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <label>Texto adicional y reglas de negocio
+              <textarea rows={11} value={value('text')} onChange={e => update('text', e.target.value)} placeholder="Pega aquí políticas, horarios, reglas o notas extra para tu asistente…"/>
+              <span className="field-help">Este texto se combina con los documentos conectados y la tabla de registros seleccionada.</span>
+            </label>
+          )}
+
           <div className="modal-foot">
-            <span className="field-help">Puedes conectar hasta 3 documentos por nodo de conocimiento.</span>
+            <span className="field-help">Máximo 3 documentos por nodo · Puedes previsualizar cualquiera con el ícono del ojo.</span>
             <button type="button" className="button primary" onClick={onClose}>Listo</button>
           </div>
         </div>

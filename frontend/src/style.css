@@ -229,7 +229,42 @@
 .token-input-row input{flex:1}
 .modal-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:10px;border-top:1px solid #ece8f6;flex-wrap:wrap}
 .inv-preview-table tr.is-low td{background:#fef2f2;color:#991b1b;font-weight:600}
-@media(max-width:780px){.modal-grid-2,.modal-top-bar{grid-template-columns:1fr}}
+.kb-tabs{display:inline-flex;gap:6px;background:#ece8f8;padding:4px;border-radius:10px;align-self:flex-start}
+.kb-tabs button{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border:0;border-radius:8px;background:transparent;color:#4a3f72;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
+.kb-tabs button.active{background:#ffffff;color:#190e48;box-shadow:0 1px 3px rgba(25,14,72,.12)}
+.kb-selected-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 12px;border-radius:10px;background:#f5f4fa;border:1px solid #e2ddf3}
+.kb-selected-label{font-size:12px;font-weight:700;color:#190e48;white-space:nowrap}
+.kb-selected-pills{display:flex;flex-wrap:wrap;gap:6px}
+.kb-sel-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 6px 3px 9px;border-radius:999px;background:#ebe5fb;border:1px solid #c9bce9;font-size:11.5px;font-weight:600;color:#190e48}
+.kb-sel-name{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kb-sel-pill button{display:inline-flex;align-items:center;justify-content:center;border:0;background:transparent;color:#4a3f72;cursor:pointer;padding:2px;border-radius:999px}
+.kb-sel-pill button:hover{background:#d7ccf2;color:#190e48}
+.kb-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.kb-search{display:flex;align-items:center;gap:6px;flex:1;min-width:190px;padding:0 10px;border:1px solid #d7d0eb;border-radius:9px;background:#ffffff;color:#5b5575}
+.kb-search input{flex:1;border:0;outline:0;padding:7px 2px;font:inherit;font-size:12.5px;background:transparent;color:#190e48;min-width:0}
+.kb-filters{display:flex;gap:5px;flex-wrap:wrap}
+.kb-filter-pill{padding:5px 10px;border-radius:999px;border:1px solid #ded8f0;background:#ffffff;color:#4a3f72;font:inherit;font-size:11.5px;font-weight:600;cursor:pointer}
+.kb-filter-pill.active{background:#584292;border-color:#584292;color:#ffffff}
+.kb-upload-btn{position:relative;overflow:hidden;cursor:pointer;white-space:nowrap}
+.kb-upload-btn input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.doc-grid-scroll{max-height:300px;overflow-y:auto;padding:2px}
+.doc-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.doc-card{display:flex;align-items:center;gap:9px;padding:9px 10px;border-radius:11px;border:1px solid #e2ddf3;background:#ffffff;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s;min-width:0}
+.doc-card:hover:not(.is-locked){border-color:#9e8fd1;background:#faf9fe}
+.doc-card.is-selected{border-color:#584292;background:#f4f1fc;box-shadow:0 0 0 1px #584292 inset}
+.doc-card.is-locked{opacity:.5;cursor:not-allowed}
+.doc-ext{flex-shrink:0;padding:4px 6px;border-radius:7px;font-size:10px;font-weight:800;letter-spacing:.4px}
+.doc-ext.excel{background:#dcfce7;color:#166534}
+.doc-ext.pdf{background:#fee2e2;color:#991b1b}
+.doc-ext.text{background:#e0e7ff;color:#3730a3}
+.doc-card-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.doc-card-info strong{font-size:12.5px;color:#190e48;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.doc-card-info small{font-size:11px;color:#6b7280}
+.doc-card-actions{display:flex;align-items:center;gap:2px;flex-shrink:0}
+.doc-check{width:20px;height:20px;border-radius:999px;border:1.5px solid #c9bce9;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;color:#ffffff}
+.doc-check.is-on{background:#584292;border-color:#584292}
+.kb-empty{padding:28px;text-align:center;color:#6b7280;font-size:12.5px;background:#f8f7fc;border-radius:10px;border:1px dashed #dcd6f0}
+@media(max-width:780px){.modal-grid-2,.modal-top-bar,.doc-grid{grid-template-columns:1fr}}
 @media(max-width:960px){
   .topbar{height:auto;min-height:66px;flex-wrap:wrap;padding:12px 16px;gap:12px}
   .top-title,.top-divider{display:none}
