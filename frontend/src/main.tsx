@@ -35,8 +35,17 @@ type Run = {
   error?: string;
   preview?: Record<string, unknown>;
   sources?: { name: string; page?: number; sheet?: string }[];
-  report?: { title?: string; total: string; count: number; groups: { category: string; total: string; count: number }[] };
-  export_file?: { format: 'xlsx' | 'pdf'; filename: string; title: string; rows: Record<string, string | number>[]; summary: string };
+  report?: { title?: string; total: string; count: number; ingresos?: string; egresos?: string; balance?: string; groups: { category: string; total: string; count: number }[] };
+  stock_update?: { producto: string; anterior: number; delta: number; nuevo: number; estado: string; unidad?: string };
+  export_file?: {
+    format: 'xlsx' | 'pdf';
+    filename: string;
+    title: string;
+    rows: Record<string, string | number>[];
+    summary: string;
+    owner_copy?: boolean;
+    extra_sections?: { title: string; rows: Record<string, string | number>[] }[];
+  };
 };
 type TgBotStatus = {
   workflow_id: string;
@@ -64,12 +73,14 @@ type ChatEntry = {
 };
 type OwnerNotification = {
   id: string;
-  kind: 'Cotización' | 'Gasto de obra';
+  kind: 'Cotización' | 'Corte de caja' | 'Cita médica' | 'Movimiento' | 'Gasto de obra';
   flowName: string;
   customerOrCategory: string;
   summary: string;
   amount: string;
   time: string;
+  rows?: Record<string, string | number>[];
+  extraSections?: { title: string; rows: Record<string, string | number>[] }[];
 };
 
 const showcase = import.meta.env.MODE === 'showcase';
@@ -182,7 +193,7 @@ function App() {
   const messageNode = nodes.find(n => n.type === 'message');
   const accessConfig = normalizeAccessControl(messageNode?.data.config?.access_control);
   const refreshDocs = (url = backendUrl) => api<Doc[]>('/documents', undefined, url).then(setDocs);
-  const refreshRecords = (url = backendUrl) => api<RecordItem[]>('/records', undefined, url).then(setRecords);
+  const refreshRecords = (url = backendUrl) => api<RecordItem[]>('/records?collection=all', undefined, url).then(setRecords);
   const refreshFlows = (url = backendUrl) => api<Flow[]>('/workflows', undefined, url).then(setFlows);
   const refreshTgStatus = useCallback((url = backendUrl) =>
     api<TgStatusResponse>('/telegram/status', undefined, url)
@@ -204,7 +215,7 @@ function App() {
       api<Flow[]>('/templates', undefined, backendUrl),
       api<Flow[]>('/workflows', undefined, backendUrl),
       api<Doc[]>('/documents', undefined, backendUrl),
-      api<RecordItem[]>('/records', undefined, backendUrl),
+      api<RecordItem[]>('/records?collection=all', undefined, backendUrl),
       api<TgStatusResponse>('/telegram/status', undefined, backendUrl).catch(() => ({ bots: [], recent_events: [] })),
     ])
       .then(([health, ts, fs, ds, rs, tg]) => { setMode(health.mode); setTemplates(ts); setFlows(fs); setDocs(ds); setRecords(rs); setTgBots(tg.bots || []); if (ts[0]) load(ts[0], false); })
@@ -327,14 +338,35 @@ function App() {
         await refreshRecords();
         if (result.preview) {
           const isQuote = name.toLowerCase().includes('dulces') || name.toLowerCase().includes('sandra') || 'cliente' in result.preview;
+          const isBooking = 'paciente' in result.preview || name.toLowerCase().includes('clínica') || name.toLowerCase().includes('clinica');
+          const isCashflow = 'tipo' in result.preview && 'monto' in result.preview;
+          const kindLabel: OwnerNotification['kind'] = isQuote
+            ? 'Cotización'
+            : isBooking
+              ? 'Cita médica'
+              : isCashflow
+                ? 'Movimiento'
+                : 'Gasto de obra';
           pushNotification({
-            kind: isQuote ? 'Cotización' : 'Gasto de obra',
+            kind: kindLabel,
             flowName: name,
-            customerOrCategory: String(result.preview.cliente || displayCategory(String(result.preview.category || 'other'))),
-            summary: String(result.preview.paquetes || result.preview.concept || activeMessage),
-            amount: `$${String(result.preview.total || result.preview.amount || result.preview.monto || '0.00')}`,
+            customerOrCategory: String(result.preview.cliente || result.preview.paciente || result.preview.tipo || displayCategory(String(result.preview.category || 'other'))),
+            summary: String(result.preview.paquetes || result.preview.tratamiento || result.preview.concepto || result.preview.concept || activeMessage),
+            amount: `$${String(result.preview.total || result.preview.costo || result.preview.monto || result.preview.amount || '0.00')}`,
+            rows: result.export_file?.rows,
+            extraSections: result.export_file?.extra_sections,
           });
         }
+      } else if (!confirm && result.status === 'completed' && result.export_file?.format === 'pdf' && result.report) {
+        pushNotification({
+          kind: 'Corte de caja',
+          flowName: name,
+          customerOrCategory: result.report.ingresos !== undefined ? `Ingresos $${result.report.ingresos} · Egresos $${result.report.egresos}` : `${result.report.count} registros`,
+          summary: result.export_file.summary || result.reply,
+          amount: `$${result.report.balance ?? result.report.total}`,
+          rows: result.export_file.rows,
+          extraSections: result.export_file.extra_sections,
+        });
       }
 
       const botText = result.status === 'error'
@@ -787,21 +819,45 @@ function App() {
   const inventoryNode = nodes.find(n => n.type === 'inventory');
   const useStockMessage = inventoryNode && !String(inventoryNode.data.config.stock_table ?? '').trim();
   const stockExample = templates.find(t => t.id === 'restock')?.message;
-  const quickPrompts = inventoryNode ? (useStockMessage ? (stockExample ? [stockExample] : []) : ['Revisar inventario']) : lowerFlowName.includes('dulces') || lowerFlowName.includes('sandra')
-    ? ['Hola, ¿qué paquetes de mesas tienen y qué incluyen?', 'Soy Laura, cotízame 1 mesa premium + arco de globos + envío CDMX', 'Soy Carlos, quiero 1 mesa imperial + fuente de chocolate']
-    : lowerFlowName.includes('evogym') || lowerFlowName.includes('gimnasio')
-      ? ['Muestra todos los gastos', 'Gastos de hoy en insumos', 'Corte de alimentación']
-      : lowerFlowName.includes('soporte') || lowerFlowName.includes('fernando') || lowerFlowName.includes('cursos')
-        ? ['¿Qué gastos tenemos registrados en la tabla?', 'Tengo un bloqueo masivo de SSO empresarial en mi cuenta', '¿Cómo descargo mi constancia DC-3?']
-        : lowerFlowName.includes('registro crm') || lowerFlowName.includes('clientes y pedidos')
-          ? ['cliente: Sofía Ramírez, telefono: 5544332211, servicio: Plan Anual VIP, monto: 4200, estado: Pagado', 'cliente: Constructora Delta, telefono: 5588990011, servicio: Implementación IA, monto: 18500, estado: Anticipo 50%', 'cliente: Marco Polo, telefono: 5511223344, servicio: Consultoría Express, monto: 2400, estado: Pendiente']
-          : lowerFlowName.includes('asistente ia con tabla') || lowerFlowName.includes('asistente crm')
-            ? ['¿Qué registros y clientes tenemos guardados en la tabla?', '¿Qué incluye el Plan Anual VIP y cuál es su garantía según el manual?', 'Haz un resumen de los registros guardados con sus montos']
-            : activeAgentMode === 'extract'
-              ? ['Hoy gasté 850 en soldadura', 'Ayer pagué $320 de transporte de acero', 'Hazme el corte de todos los gastos y exporta el Excel']
-              : activeAgentMode === 'query'
-                ? ['Muestra todos los gastos', 'Gastos de hoy en alimentación', 'Corte de insumos']
-                : ['¿Qué tacos tienen y cuánto cuestan?', '¿Hay refresco en inventario?', '¿Qué promociones tienen y qué productos están agotados?'];
+  const quickPrompts = inventoryNode
+    ? (useStockMessage ? (stockExample ? [stockExample] : []) : ['Calcular reposición de hoy'])
+    : lowerFlowName.includes('dulces') || lowerFlowName.includes('sandra')
+      ? [
+          '¿Qué dulces y botanas tienen disponibles para una mesa de 60 personas?',
+          '¿Tienen macarons personalizados?',
+          'Soy Laura, cotízame Mesa Premium para 60 personas con gomitas enchiladas y papas artesanales para el 2026-12-20, dirección: Av. Insurgentes Sur 850, CDMX',
+        ]
+      : lowerFlowName.includes('evogym') || lowerFlowName.includes('gimnasio')
+        ? (lowerFlowName.includes('corte')
+            ? ['Muestra todos los gastos', 'Gastos de hoy en insumos', 'Corte de alimentación']
+            : [
+                '¿Cuáles son las direcciones, horarios y reglas de EvoGym?',
+                '¿Qué planes de membresía tienen y cuánto cuestan?',
+                '¿Cuál es el estatus de la membresía de Carlos Méndez y qué membresías están por vencer?',
+              ])
+        : lowerFlowName.includes('acero')
+          ? [
+              '¿Cuántas existencias tenemos de Perfil PTR 2x2 y cuánto cuesta?',
+              'Compré 15 piezas de Perfil PTR 2x2 por $6000 MXN',
+              'Vendí 5 piezas de Perfil PTR 2x2 por $2400 MXN',
+              'Hazme el corte diario de hoy',
+            ]
+          : lowerFlowName.includes('clínica') || lowerFlowName.includes('clinica') || lowerFlowName.includes('dental')
+            ? [
+                '¿Cuánto cuesta una limpieza dental y qué horarios tiene la Dra. Valeria Soto?',
+                'Soy Mariana López, quiero agendar limpieza dental para el viernes a las 11:00 am',
+              ]
+            : lowerFlowName.includes('soporte') || lowerFlowName.includes('fernando') || lowerFlowName.includes('cursos')
+              ? ['¿Qué gastos tenemos registrados en la tabla?', 'Tengo un bloqueo masivo de SSO empresarial en mi cuenta', '¿Cómo descargo mi constancia DC-3?']
+              : lowerFlowName.includes('registro crm') || lowerFlowName.includes('clientes y pedidos')
+                ? ['cliente: Sofía Ramírez, telefono: 5544332211, servicio: Plan Anual VIP, monto: 4200, estado: Pagado', 'cliente: Constructora Delta, telefono: 5588990011, servicio: Implementación IA, monto: 18500, estado: Anticipo 50%', 'cliente: Marco Polo, telefono: 5511223344, servicio: Consultoría Express, monto: 2400, estado: Pendiente']
+                : lowerFlowName.includes('asistente ia con tabla') || lowerFlowName.includes('asistente crm')
+                  ? ['¿Qué registros y clientes tenemos guardados en la tabla?', '¿Qué incluye el Plan Anual VIP y cuál es su garantía según el manual?', 'Haz un resumen de los registros guardados con sus montos']
+                  : activeAgentMode === 'extract'
+                    ? ['Hoy gasté 850 en soldadura', 'Ayer pagué $320 de transporte de acero', 'Hazme el corte de todos los gastos y exporta el Excel']
+                    : activeAgentMode === 'query'
+                      ? ['Muestra todos los gastos', 'Gastos de hoy en alimentación', 'Corte de insumos']
+                      : ['¿Qué tacos tienen y cuánto cuestan?', '¿Hay refresco en inventario?', '¿Qué promociones tienen y qué productos están agotados?'];
 
   const displayed: Node[] = nodes.map(n => { const m = meta(n.type); const step = run?.steps.find(s => s.node_id === n.id); return {id:n.id, type:'default', position:n.position, measured:measurements[n.id], sourcePosition:Position.Right, targetPosition:Position.Left, data:{label:<div className="flow-node"><span className={`node-icon ${m.color}`}>{m.icon}</span><span className="node-copy"><strong>{displayLabel(n.data.label)}</strong><small>{step ? displayStatus(step.status) : m.description}</small></span><span className={`node-status ${step?.status || ''}`}>{step ? (step.status === 'completed' ? '✓' : '!') : '·'}</span></div>}, className:`canvas-node ${selected === n.id ? 'is-selected' : ''} ${running ? 'is-running' : ''}`}; });
   return <div className="app-shell">
@@ -1047,10 +1103,27 @@ function App() {
                             )}
                           </div>
                         )}
+                        {item.run?.stock_update && (
+                          <div className="wa-card">
+                            <div><span>Inventario actualizado</span><b>{item.run.stock_update.producto}</b></div>
+                            <div>
+                              <span>Existencias</span>
+                              <b>{item.run.stock_update.anterior} → {item.run.stock_update.nuevo} {item.run.stock_update.unidad || 'piezas'} ({item.run.stock_update.estado})</b>
+                            </div>
+                          </div>
+                        )}
                         {item.run?.report && (
                           <div className="wa-card">
-                            <div><span>Registros</span><b>{item.run.report.count}</b></div>
-                            <div><span>Total</span><b>${item.run.report.total}</b></div>
+                            <div><span>Movimientos</span><b>{item.run.report.count}</b></div>
+                            {item.run.report.ingresos !== undefined && item.run.report.egresos !== undefined ? (
+                              <>
+                                <div><span>Ingresos</span><b>+${item.run.report.ingresos}</b></div>
+                                <div><span>Egresos</span><b>-${item.run.report.egresos}</b></div>
+                                <div><span>Balance neto</span><b>${item.run.report.balance}</b></div>
+                              </>
+                            ) : (
+                              <div><span>Total</span><b>${item.run.report.total}</b></div>
+                            )}
                             {item.run.report.groups.map(g => (
                               <div key={g.category}><span>{displayCategory(g.category)} ({g.count})</span><b>${g.total}</b></div>
                             ))}
@@ -1089,25 +1162,54 @@ function App() {
                             )}
                             {!item.isError && item.run.used_llm && <span className="wa-llm-badge"><Sparkles size={10}/> OpenRouter</span>}
                             {item.run.export_file && (
-                              <button
-                                type="button"
-                                className="wa-doc-btn"
-                                onClick={() => {
-                                  const ef = item.run!.export_file!;
-                                  if (ef.format === 'xlsx') {
-                                    exportRowsToExcel(ef.rows, ef.filename, 'Datos');
-                                  } else {
-                                    exportPrintPdf(
-                                      ef.title || name,
-                                      `Generado a las ${item.time} desde ${name}`,
-                                      [{ label: 'Flujo', value: name }, { label: 'Archivo', value: `${ef.filename}.pdf` }],
-                                      ef.summary || item.text,
-                                    );
-                                  }
-                                }}
-                              >
-                                <Download size={11}/> {item.run.export_file.format === 'xlsx' ? `Descargar Excel (${item.run.export_file.filename}.xlsx)` : `Descargar PDF (${item.run.export_file.filename}.pdf)`}
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  className="wa-doc-btn"
+                                  onClick={() => {
+                                    const ef = item.run!.export_file!;
+                                    if (ef.format === 'xlsx') {
+                                      exportRowsToExcel(ef.rows, ef.filename, 'Datos');
+                                    } else {
+                                      exportPrintPdf(
+                                        ef.title || name,
+                                        `Generado a las ${item.time} desde ${name}`,
+                                        [{ label: 'Flujo', value: name }, { label: 'Archivo', value: `${ef.filename}.pdf` }],
+                                        ef.summary || item.text,
+                                        {
+                                          badge: ef.owner_copy ? 'COPIA CLIENTE' : 'REPORTE OFICIAL',
+                                          rows: ef.rows,
+                                          extraSections: ef.extra_sections,
+                                        },
+                                      );
+                                    }
+                                  }}
+                                >
+                                  <Download size={11}/> {item.run.export_file.format === 'xlsx' ? `Descargar Excel (${item.run.export_file.filename}.xlsx)` : item.run.export_file.owner_copy ? 'Descargar PDF (Cliente)' : `Descargar PDF (${item.run.export_file.filename}.pdf)`}
+                                </button>
+                                {item.run.export_file.format === 'pdf' && item.run.export_file.owner_copy && (
+                                  <button
+                                    type="button"
+                                    className="wa-doc-btn"
+                                    onClick={() => {
+                                      const ef = item.run!.export_file!;
+                                      exportPrintPdf(
+                                        `${ef.title || name} (Copia Dueño)`,
+                                        `Respaldo interno · ${item.time}`,
+                                        [{ label: 'Flujo', value: name }, { label: 'Uso', value: 'Archivo del dueño' }],
+                                        ef.summary || item.text,
+                                        {
+                                          badge: 'COPIA DUEÑO · ARCHIVO INTERNO',
+                                          rows: ef.rows,
+                                          extraSections: ef.extra_sections,
+                                        },
+                                      );
+                                    }}
+                                  >
+                                    <FileText size={11}/> PDF Dueño
+                                  </button>
+                                )}
+                              </>
                             )}
                             {!!item.run.sources?.length && (
                               <span className="wa-sources">
@@ -1238,9 +1340,14 @@ function App() {
                               `Registrado a las ${n.time}`,
                               [{ label: 'Cliente / Categoría', value: n.customerOrCategory }, { label: 'Monto', value: n.amount }],
                               n.summary,
+                              {
+                                badge: 'COPIA DUEÑO · ARCHIVO INTERNO',
+                                rows: n.rows,
+                                extraSections: n.extraSections,
+                              },
                             )}
                           >
-                            <Download size={11}/> PDF
+                            <Download size={11}/> PDF Dueño
                           </button>
                         </td>
                       </tr>
@@ -1367,6 +1474,17 @@ function Settings({node, docs, records, nodes, update, upload, inspectDoc, remov
     <div className="hint"><strong>Reutilizar un conteo</strong><p>Guarda el flujo con la tabla para usar ese conteo en futuras ejecuciones. Edita la tabla cuando cambien las existencias.</p></div>
   </>;
   if (node.type === 'restock') return <div className="hint"><strong>Lista de compra</strong><p>Conecta Leer inventario antes de este nodo. Para cada producto por debajo del mínimo, calcula las unidades que faltan. Conecta Exportar archivo para descargar la lista.</p></div>;
+  if (node.type === 'stock_sync') return <>
+    <label>Tabla de inventario a actualizar
+      <input
+        value={value('inventory_collection') || 'inventario_acero'}
+        onChange={e => update('inventory_collection', e.target.value)}
+        placeholder="inventario_acero"
+      />
+      <span className="field-help">Conecta Registrar información antes de este nodo. Las compras (Egreso) suman existencias y las ventas (Ingreso) las descuentan al confirmar.</span>
+    </label>
+    <div className="hint"><strong>Sincronización atómica</strong><p>El inventario solo se modifica cuando confirmas el movimiento. En cortes diarios se omite automáticamente para generar el PDF.</p></div>
+  </>;
   if (node.type === 'message') {
     const token = value('telegram_token');
     const botUsername = value('telegram_bot_username');
@@ -1726,6 +1844,16 @@ function Settings({node, docs, records, nodes, update, upload, inspectDoc, remov
           <option value="google/gemini-2.0-flash-001">Gemini 2.0 Flash</option>
           <option value="anthropic/claude-3.5-haiku">Claude 3.5 Haiku</option>
           <option value="meta-llama/llama-3.3-70b-instruct">Llama 3.3 70B</option>
+        </select>
+      </label>
+    )}
+    {value('mode') === 'answer' && (
+      <label>Especialidad si conecta con Registrar
+        <select value={value('intent_mode')} onChange={e=>update('intent_mode',e.target.value)}>
+          <option value="">Automático según tabla</option>
+          <option value="quote">Cotizaciones (fecha y dirección)</option>
+          <option value="cashflow">Caja e inventario (ingresos/egresos)</option>
+          <option value="booking">Agenda de citas</option>
         </select>
       </label>
     )}
