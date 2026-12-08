@@ -5,8 +5,10 @@ import {
   answerFromSources,
   buildExpenseReport,
   createSampleDocuments,
+  extractBookingFromConversation,
   extractCustomRecord,
   extractExpense,
+  extractCashflowMovement,
   extractFilters,
   extractQuoteFromConversation,
   formatRecordSummaryLine,
@@ -40,10 +42,15 @@ type RunRequest = {
 };
 type SavedWorkflow = { id: string; name: string; nodes: FlowNode[]; edges: FlowEdge[] };
 
-const WORKFLOWS_KEY = 'nodaly.showcase.workflows.v4';
-const DOCUMENTS_KEY = 'nodaly.showcase.documents.v2';
-const RECORDS_KEY = 'nodaly.showcase.records.v1';
+const WORKFLOWS_KEY = 'nodaly.showcase.workflows.v5';
+const DOCUMENTS_KEY = 'nodaly.showcase.documents.v3';
+const RECORDS_KEY = 'nodaly.showcase.records.v2';
 const today = () => new Date().toISOString().slice(0, 10);
+const addDaysIso = (days: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+};
 
 function readStorage<T>(key: string, fallback: T): T {
   try {
@@ -144,7 +151,7 @@ async function tryOpenRouterExtract(
 function createSampleWorkflows(): SavedWorkflow[] {
   const fepi1: SavedWorkflow = {
     id: 'fepi-1-cotizaciones',
-    name: '1. Cotizador Mesas de Dulces (Sandra)',
+    name: '01. Mesas de Dulces Sandra (Catálogo + Inventario + Doble PDF)',
     nodes: [
       { id: 'message', type: 'message', position: { x: 80, y: 80 }, data: { label: 'WhatsApp / Telegram', config: {} } },
       {
@@ -152,10 +159,10 @@ function createSampleWorkflows(): SavedWorkflow[] {
         type: 'knowledge',
         position: { x: 300, y: 250 },
         data: {
-          label: 'Catálogo Excel + Manual MD',
+          label: 'Catálogo + Inventario + Manual',
           config: {
-            text: 'Regla comercial: Incluye siempre código de paquete, desglose, descuento por volumen si aplica y monto de anticipo (50%).',
-            document_ids: ['sample-sandra-xlsx', 'sample-sandra-md'],
+            text: 'Regla de oro: Consulta Inventario_Dulces_Botanas_Sandra.xlsx antes de ofrecer opciones. NO ofrezcas productos con Estado: Agotado (Macarons personalizados y Palomitas gourmet caramelo están AGOTADOS).',
+            document_ids: ['sample-sandra-xlsx', 'sample-sandra-inv-xlsx', 'sample-sandra-md'],
           },
         },
       },
@@ -167,8 +174,9 @@ function createSampleWorkflows(): SavedWorkflow[] {
           label: 'Cotizador IA',
           config: {
             mode: 'answer',
+            intent_mode: 'quote',
             model: 'openai/gpt-4o-mini',
-            instructions: 'Eres el asesor comercial de Mesas de Dulces Sandra. Usa el catálogo Excel para precios/códigos y el Manual Operativo (.md) para reglas de negocio: 1) Si el cliente aún no ha dicho su nombre, pregúntaselo antes de cerrar la cotización final. 2) Si el subtotal supera $4,500 MXN, aplica 10% de descuento. 3) Desglosa subtotal, descuento, envío, Total y Anticipo 50%. 4) Cuando el cliente confirme su cotización, se guardará en tabla y se generará su PDF.',
+            instructions: 'Eres el asesor comercial de Mesas de Dulces Sandra. 1) Ofrece únicamente los tipos de mesa, dulces y botanas que aparecen como Disponible en el inventario (advierte si piden algo Agotado). 2) Pide nombre del cliente, tipo de mesa, número de personas, dulces/botanas elegidos, fecha del evento y dirección de entrega. 3) Desglosa subtotal, descuento 10% si >$4,500, envío, Total y Anticipo 50%. 4) Al confirmar, se genera PDF para el cliente y copia para el dueño.',
           },
         },
       },
@@ -178,7 +186,7 @@ function createSampleWorkflows(): SavedWorkflow[] {
         position: { x: 520, y: 80 },
         data: {
           label: 'Guardar Cotización',
-          config: { collection: 'cotizaciones', fields: 'cliente, paquetes, total, anticipo' },
+          config: { collection: 'cotizaciones', fields: 'cliente, mesa, personas, dulces_botanas, fecha_evento, direccion, total, anticipo' },
         },
       },
       {
@@ -197,6 +205,253 @@ function createSampleWorkflows(): SavedWorkflow[] {
       { id: 'knowledge-agent', source: 'knowledge', target: 'agent' },
       { id: 'agent-register', source: 'agent', target: 'register' },
       { id: 'register-export', source: 'register', target: 'export' },
+      { id: 'export-reply', source: 'export', target: 'reply' },
+    ],
+  };
+
+  const demoEvogym: SavedWorkflow = {
+    id: 'demo-evogym-atencion',
+    name: '02. EvoGym — Atención, Reglas y Vigencia de Membresías',
+    nodes: [
+      {
+        id: 'message',
+        type: 'message',
+        position: { x: 80, y: 80 },
+        data: {
+          label: 'Recibir mensaje',
+          config: {
+            access_control: {
+              enabled: true,
+              unknown_policy: 'guest_role',
+              guest_role_id: 'cliente',
+              denied_message: 'Acceso denegado.',
+              roles: [
+                { id: 'admin', name: 'Recepción / Admin', allow_knowledge: true, allow_write: true, allow_reports: true, allowed_document_ids: [], allowed_collections: [], blocked_topics: '', require_pin: false, pin: '' },
+                { id: 'cliente', name: 'Cliente', allow_knowledge: true, allow_write: false, allow_reports: false, allowed_document_ids: ['sample-evogym-reglas-md', 'sample-evogym-planes-xlsx'], allowed_collections: ['membresias_evogym'], blocked_topics: 'salarios, nomina, corte de caja, claves', require_pin: false, pin: '' },
+              ],
+              users: [
+                { id: 'u-carlos', name: 'Carlos Méndez', phone: '+52 55 1100 2200', role_id: 'cliente' },
+                { id: 'u-sofia', name: 'Sofía Ramírez', phone: '+52 55 4433 2211', role_id: 'cliente' },
+                { id: 'u-admin', name: 'Gerencia EvoGym', phone: '+52 55 9000 0001', role_id: 'admin' },
+              ],
+            },
+          },
+        },
+      },
+      {
+        id: 'knowledge',
+        type: 'knowledge',
+        position: { x: 300, y: 250 },
+        data: {
+          label: 'Reglamento + Planes + Socios',
+          config: {
+            text: 'Usa siempre EstadoVigencia para alertar si una membresía está POR VENCER o VENCIDA e invita a renovar en recepción.',
+            document_ids: ['sample-evogym-reglas-md', 'sample-evogym-planes-xlsx'],
+            include_collection: 'membresias_evogym',
+          },
+        },
+      },
+      {
+        id: 'agent',
+        type: 'agent',
+        position: { x: 300, y: 80 },
+        data: {
+          label: 'Asistente EvoGym',
+          config: {
+            mode: 'answer',
+            model: 'openai/gpt-4o-mini',
+            instructions: 'Eres el asistente de atención a socios de EvoGym. Responde sobre reglas, horarios, sucursales y planes/costos. Cuando pregunten por el estatus de un socio o membresía, revisa la tabla membresias_evogym y avisa claramente su fecha de vencimiento y si está POR VENCER o VENCIDA.',
+          },
+        },
+      },
+      { id: 'reply', type: 'reply', position: { x: 520, y: 80 }, data: { label: 'Responder', config: { template: '' } } },
+    ],
+    edges: [
+      { id: 'message-agent', source: 'message', target: 'agent' },
+      { id: 'knowledge-agent', source: 'knowledge', target: 'agent' },
+      { id: 'agent-reply', source: 'agent', target: 'reply' },
+    ],
+  };
+
+  const demoAcero: SavedWorkflow = {
+    id: 'demo-acero-caja-inventario',
+    name: '03. Aceros del Norte — Caja, Inventario Vivo y Corte Diario PDF',
+    nodes: [
+      { id: 'message', type: 'message', position: { x: 60, y: 80 }, data: { label: 'Recibir mensaje', config: {} } },
+      {
+        id: 'knowledge',
+        type: 'knowledge',
+        position: { x: 260, y: 250 },
+        data: {
+          label: 'Catálogo + Stock Vivo',
+          config: {
+            text: 'Inventario vivo y precios de Aceros del Norte. Usa la tabla inventario_acero para dar existencias exactas.',
+            document_ids: ['sample-acero-xlsx'],
+            include_collection: 'inventario_acero',
+          },
+        },
+      },
+      {
+        id: 'agent',
+        type: 'agent',
+        position: { x: 260, y: 80 },
+        data: {
+          label: 'Asistente Acero IA',
+          config: {
+            mode: 'answer',
+            intent_mode: 'cashflow',
+            model: 'openai/gpt-4o-mini',
+            instructions: 'Eres el asistente administrativo y de almacén de Aceros del Norte. Si el usuario pregunta por precios o existencias, responde con exactitud usando Catalogo_Precios_Acero.xlsx e inventario_acero. Si registra una compra, gasto, venta o cobro, confirma los datos; al pedir el corte diario se generará el PDF con ingresos, egresos, balance e inventario.',
+          },
+        },
+      },
+      {
+        id: 'register',
+        type: 'register',
+        position: { x: 470, y: 80 },
+        data: {
+          label: 'Registrar Movimiento',
+          config: { collection: 'caja_acero', fields: 'tipo, concepto, material, cantidad, monto, categoria' },
+        },
+      },
+      {
+        id: 'stock_sync',
+        type: 'stock_sync',
+        position: { x: 680, y: 80 },
+        data: {
+          label: 'Actualizar inventario',
+          config: { inventory_collection: 'inventario_acero' },
+        },
+      },
+      {
+        id: 'query',
+        type: 'query',
+        position: { x: 890, y: 80 },
+        data: { label: 'Movimientos del día', config: { collection: 'caja_acero', period: 'today', category: '' } },
+      },
+      {
+        id: 'report',
+        type: 'report',
+        position: { x: 1100, y: 80 },
+        data: { label: 'Balance Diario', config: { amount_field: 'monto', group_by: 'tipo', title: 'Corte Diario — Aceros del Norte' } },
+      },
+      {
+        id: 'export',
+        type: 'export',
+        position: { x: 1310, y: 80 },
+        data: { label: 'Corte Diario PDF', config: { format: 'pdf', filename: 'corte-diario-acero', title: 'Corte Diario — Aceros del Norte', trigger_mode: 'on_cut' } },
+      },
+      { id: 'reply', type: 'reply', position: { x: 1520, y: 80 }, data: { label: 'Responder', config: { template: '' } } },
+    ],
+    edges: [
+      { id: 'message-agent', source: 'message', target: 'agent' },
+      { id: 'knowledge-agent', source: 'knowledge', target: 'agent' },
+      { id: 'agent-register', source: 'agent', target: 'register' },
+      { id: 'register-stock_sync', source: 'register', target: 'stock_sync' },
+      { id: 'stock_sync-query', source: 'stock_sync', target: 'query' },
+      { id: 'query-report', source: 'query', target: 'report' },
+      { id: 'report-export', source: 'report', target: 'export' },
+      { id: 'export-reply', source: 'export', target: 'reply' },
+    ],
+  };
+
+  const demoClinica: SavedWorkflow = {
+    id: 'demo-clinica-citas',
+    name: '04. Clínica Dental Sonrisa — Catálogo y Agenda de Citas (Doble PDF)',
+    nodes: [
+      { id: 'message', type: 'message', position: { x: 80, y: 80 }, data: { label: 'Recibir mensaje', config: {} } },
+      {
+        id: 'knowledge',
+        type: 'knowledge',
+        position: { x: 300, y: 250 },
+        data: {
+          label: 'Servicios + Horarios',
+          config: {
+            text: 'Consulta Servicios_Precios_Clinica.xlsx y Horarios_Doctores_Clinica.md antes de agendar.',
+            document_ids: ['sample-clinica-xlsx', 'sample-clinica-md'],
+          },
+        },
+      },
+      {
+        id: 'agent',
+        type: 'agent',
+        position: { x: 300, y: 80 },
+        data: {
+          label: 'Recepción Dental IA',
+          config: {
+            mode: 'answer',
+            intent_mode: 'booking',
+            model: 'openai/gpt-4o-mini',
+            instructions: 'Eres la recepcionista virtual de Clínica Dental Sonrisa. Informa precios, duración, doctores y horarios. Para agendar cita solicita nombre del paciente, tratamiento, fecha y hora preferida. Al confirmar se guarda en citas_clinica y genera comprobante PDF.',
+          },
+        },
+      },
+      {
+        id: 'register',
+        type: 'register',
+        position: { x: 520, y: 80 },
+        data: { label: 'Guardar Cita', config: { collection: 'citas_clinica', fields: 'paciente, tratamiento, fecha_cita, hora, costo' } },
+      },
+      {
+        id: 'export',
+        type: 'export',
+        position: { x: 740, y: 80 },
+        data: { label: 'Comprobante PDF', config: { format: 'pdf', filename: 'cita-clinica-sonrisa', title: 'Comprobante de Cita — Clínica Dental Sonrisa', trigger_mode: 'auto' } },
+      },
+      { id: 'reply', type: 'reply', position: { x: 960, y: 80 }, data: { label: 'Confirmar cita', config: { template: '' } } },
+    ],
+    edges: [
+      { id: 'message-agent', source: 'message', target: 'agent' },
+      { id: 'knowledge-agent', source: 'knowledge', target: 'agent' },
+      { id: 'agent-register', source: 'agent', target: 'register' },
+      { id: 'register-export', source: 'register', target: 'export' },
+      { id: 'export-reply', source: 'export', target: 'reply' },
+    ],
+  };
+
+  const demoCafe: SavedWorkflow = {
+    id: 'demo-cafeteria-reposicion-2fa',
+    name: '05. Cafetería Aroma — Reposición de Insumos con Control 2FA (PIN)',
+    nodes: [
+      {
+        id: 'message',
+        type: 'message',
+        position: { x: 80, y: 80 },
+        data: {
+          label: 'Recibir mensaje',
+          config: {
+            access_control: {
+              enabled: true,
+              unknown_policy: 'deny',
+              guest_role_id: 'barista',
+              denied_message: 'Solo personal autorizado de Cafetería Aroma puede consultar reposiciones.',
+              roles: [
+                { id: 'gerente', name: 'Gerente', allow_knowledge: true, allow_write: true, allow_reports: true, allowed_document_ids: [], allowed_collections: [], blocked_topics: '', require_pin: true, pin: '1234' },
+              ],
+              users: [
+                { id: 'u-gerente', name: 'Gerente Aroma', phone: '+52 55 7777 8888', role_id: 'gerente' },
+              ],
+            },
+          },
+        },
+      },
+      {
+        id: 'inventory',
+        type: 'inventory',
+        position: { x: 300, y: 80 },
+        data: {
+          label: 'Leer inventario',
+          config: { stock_table: 'Café en grano (kg);3;8\nLeche deslactosada (L);14;12\nVaso térmico 12oz;40;100\nJarabe vainilla;2;5' },
+        },
+      },
+      { id: 'restock', type: 'restock', position: { x: 520, y: 80 }, data: { label: 'Calcular reposición', config: {} } },
+      { id: 'export', type: 'export', position: { x: 740, y: 80 }, data: { label: 'Lista Excel', config: { format: 'xlsx', filename: 'lista-compra-cafeteria', title: 'Lista de Reposición — Cafetería Aroma' } } },
+      { id: 'reply', type: 'reply', position: { x: 960, y: 80 }, data: { label: 'Responder', config: { template: '' } } },
+    ],
+    edges: [
+      { id: 'message-inventory', source: 'message', target: 'inventory' },
+      { id: 'inventory-restock', source: 'inventory', target: 'restock' },
+      { id: 'restock-export', source: 'restock', target: 'export' },
       { id: 'export-reply', source: 'export', target: 'reply' },
     ],
   };
@@ -427,13 +682,25 @@ function createSampleWorkflows(): SavedWorkflow[] {
     ],
   };
 
-  return [fepi1, fepi2, fepi3, fepi4, fepi5, fepi6];
+  return [fepi1, demoEvogym, demoAcero, demoClinica, demoCafe, fepi2, fepi3, fepi4, fepi5, fepi6];
 }
 
 export function createDemo() {
   const defaultRecords: ExpenseRecord[] = [
     { id: 'lunch', date: today(), concept: 'Almuerzo ficticio', category: 'food', amount: '12.50', collection: 'expenses' },
     { id: 'notebooks', date: today(), concept: 'Cuadernos ficticios', category: 'supplies', amount: '23.75', collection: 'expenses' },
+    { id: 'memb-carlos', date: today(), concept: 'Carlos Méndez', category: 'membresias_evogym', amount: '899.00', collection: 'membresias_evogym', data: { socio: 'Carlos Méndez', telefono: '5511002200', plan: 'Plan Black', sucursal: 'Centro', fecha_vencimiento: addDaysIso(3) } },
+    { id: 'memb-sofia', date: today(), concept: 'Sofía Ramírez', category: 'membresias_evogym', amount: '599.00', collection: 'membresias_evogym', data: { socio: 'Sofía Ramírez', telefono: '5544332211', plan: 'Plan Básico', sucursal: 'Norte', fecha_vencimiento: addDaysIso(1) } },
+    { id: 'memb-luis', date: today(), concept: 'Luis Torres', category: 'membresias_evogym', amount: '599.00', collection: 'membresias_evogym', data: { socio: 'Luis Torres', telefono: '5599887766', plan: 'Plan Básico', sucursal: 'Centro', fecha_vencimiento: addDaysIso(-4) } },
+    { id: 'memb-ana', date: today(), concept: 'Ana López', category: 'membresias_evogym', amount: '1450.00', collection: 'membresias_evogym', data: { socio: 'Ana López', telefono: '5522334455', plan: 'Plan Dúo Anual', sucursal: 'Norte', fecha_vencimiento: addDaysIso(22) } },
+    { id: 'acero-inv-var38', date: today(), concept: 'Varilla corrugada 3/8', category: 'inventario_acero', amount: '195.00', collection: 'inventario_acero', data: { sku: 'AC-VAR38', producto: 'Varilla corrugada 3/8', existencias: 120, minimo: 40, unidad: 'piezas', estado: 'Disponible' } },
+    { id: 'acero-inv-ptr2', date: today(), concept: 'Perfil PTR 2x2', category: 'inventario_acero', amount: '480.00', collection: 'inventario_acero', data: { sku: 'AC-PTR2', producto: 'Perfil PTR 2x2', existencias: 45, minimo: 20, unidad: 'piezas', estado: 'Disponible' } },
+    { id: 'acero-inv-pla14', date: today(), concept: 'Placa de acero A36 1/4', category: 'inventario_acero', amount: '3250.00', collection: 'inventario_acero', data: { sku: 'AC-PLA14', producto: 'Placa de acero A36 1/4', existencias: 18, minimo: 10, unidad: 'piezas', estado: 'Disponible' } },
+    { id: 'acero-inv-ang15', date: today(), concept: 'Ángulo estructural 1.5', category: 'inventario_acero', amount: '265.00', collection: 'inventario_acero', data: { sku: 'AC-ANG15', producto: 'Ángulo estructural 1.5', existencias: 60, minimo: 20, unidad: 'piezas', estado: 'Disponible' } },
+    { id: 'acero-inv-ele60', date: today(), concept: 'Electrodo 6013 1/8', category: 'inventario_acero', amount: '340.00', collection: 'inventario_acero', data: { sku: 'AC-ELE60', producto: 'Electrodo 6013 1/8', existencias: 12, minimo: 15, unidad: 'cajas', estado: 'Bajo stock' } },
+    { id: 'acero-inv-lam22', date: today(), concept: 'Lámina galvanizada Cal. 22', category: 'inventario_acero', amount: '690.00', collection: 'inventario_acero', data: { sku: 'AC-LAM22', producto: 'Lámina galvanizada Cal. 22', existencias: 30, minimo: 10, unidad: 'piezas', estado: 'Disponible' } },
+    { id: 'acero-mov-1', date: today(), concept: 'Venta 10 Perfil PTR 2x2 a Taller Ruiz', category: 'Ingreso', amount: '4800.00', collection: 'caja_acero', data: { tipo: 'Ingreso', concepto: 'Venta 10 Perfil PTR 2x2 a Taller Ruiz', material: 'Perfil PTR 2x2', cantidad: '10', monto: '4800.00', categoria: 'Ventas', date: today() } },
+    { id: 'acero-mov-2', date: today(), concept: 'Pago de flete entrega zona industrial', category: 'Egreso', amount: '950.00', collection: 'caja_acero', data: { tipo: 'Egreso', concepto: 'Pago de flete entrega zona industrial', material: 'General', cantidad: '0', monto: '950.00', categoria: 'Gastos operativos', date: today() } },
   ];
   const savedRecords = readStorage<ExpenseRecord[]>(RECORDS_KEY, []);
   const records: ExpenseRecord[] = savedRecords.length ? savedRecords : defaultRecords;
@@ -505,8 +772,8 @@ export function createDemo() {
 
     if (method === 'GET' && (path === '/records' || path.startsWith('/records?'))) {
       const colMatch = path.match(/[?&]collection=([^&]+)/);
-      const col = colMatch ? decodeURIComponent(colMatch[1]) : '';
-      if (!col || col === 'all') return [...records];
+      const col = colMatch ? decodeURIComponent(colMatch[1]) : 'expenses';
+      if (col === 'all') return [...records];
       return records.filter((r) => (r.collection || 'expenses').toLowerCase() === col.toLowerCase());
     }
     if (method === 'GET' && path === '/telegram/status') {
@@ -681,6 +948,7 @@ export function createDemo() {
     let agentReplyText = '';
     let didCommitSingle = false;
     let activeRole: AccessRole | null = null;
+    let pendingStockSync: { collection: string; nodeId: string } | null = null;
 
     try {
       for (let i = 0; i < order.length; i++) {
@@ -789,7 +1057,7 @@ export function createDemo() {
                   countForNode += doc.sections.length;
                 }
               }
-              if (incCol && (!activeRole || (activeRole.allow_reports && (!allowedColSet || allowedColSet.has(incCol.toLowerCase()))))) {
+              if (incCol && (!activeRole || ((allowedColSet && allowedColSet.has(incCol.toLowerCase())) || (!allowedColSet && activeRole.allow_reports)))) {
                 const matchedRecs = incCol === 'all'
                   ? records
                   : records.filter((r) => (r.collection || 'expenses').toLowerCase() === incCol.toLowerCase());
@@ -866,13 +1134,26 @@ export function createDemo() {
             const nextNode = order[i + 1];
             if (nextNode?.type === 'register') {
               const regCfg = nextNode.data.config ?? {};
+              const regTarget = String(regCfg.collection ?? 'expenses').trim() || 'expenses';
+              const intentMode = String(cfg.intent_mode ?? '').trim() ||
+                (regTarget === 'caja_acero' ? 'cashflow' : regTarget === 'citas_clinica' ? 'booking' : 'quote');
               const fieldNames = parseFieldsSpec(regCfg.fields ?? ['cliente', 'paquetes', 'total', 'anticipo']);
               if (!confirm) {
-                const quoteRec = extractQuoteFromConversation(message, history, agentReplyText, fieldNames);
-                if (!quoteRec) {
+                let extractedRec: Record<string, string> | null = null;
+                if (intentMode === 'cashflow') {
+                  const syncNode = order.find((n) => n.type === 'stock_sync');
+                  const invCol = String(syncNode?.data.config?.inventory_collection ?? 'inventario_acero').trim() || 'inventario_acero';
+                  const invRows = records.filter((r) => (r.collection || 'expenses').toLowerCase() === invCol.toLowerCase());
+                  extractedRec = extractCashflowMovement(message, invRows);
+                } else if (intentMode === 'booking') {
+                  extractedRec = extractBookingFromConversation(message, history, agentReplyText, fieldNames);
+                } else {
+                  extractedRec = extractQuoteFromConversation(message, history, agentReplyText, fieldNames);
+                }
+                if (!extractedRec) {
                   skipRegisterFlow = true;
                 } else {
-                  output = quoteRec;
+                  output = extractedRec;
                 }
               }
             }
@@ -965,6 +1246,22 @@ export function createDemo() {
           }
           pendingToCommit = { preview, collection: saved?.collection || targetCol };
           didCommitSingle = true;
+        } else if (node.type === 'stock_sync') {
+          if (activeRole && !activeRole.allow_write) {
+            const deny = `Tu rol (${activeRole.name}) no tiene permiso para actualizar inventario.`;
+            result.status = 'access_denied';
+            result.reply = deny;
+            addStep(node, deny, 'access_denied');
+            return result;
+          }
+          if (cutMode || skipRegisterFlow) {
+            addStep(node, 'Omitido (sin movimiento de inventario)', 'skipped');
+            continue;
+          }
+          const invCol = String(cfg.inventory_collection ?? 'inventario_acero').trim() || 'inventario_acero';
+          pendingStockSync = { collection: invCol, nodeId: node.id };
+          addStep(node, { inventory_collection: invCol, status: 'preparado' });
+          continue;
         } else if (node.type === 'query') {
           if (activeRole) {
             const qcol = String(cfg.collection ?? 'expenses').trim() || 'expenses';
@@ -976,6 +1273,10 @@ export function createDemo() {
               addStep(node, deny, 'access_denied');
               return result;
             }
+          }
+          if (skipRegisterFlow) {
+            addStep(node, 'Omitido (consulta respondida por el agente)', 'skipped');
+            continue;
           }
           if (didCommitSingle && !cutMode && order.slice(i + 1).some((n) => n.type === 'report')) {
             addStep(node, 'Omitido (registro individual guardado)', 'skipped');
@@ -991,6 +1292,10 @@ export function createDemo() {
             result.reply = deny;
             addStep(node, deny, 'access_denied');
             return result;
+          }
+          if (skipRegisterFlow) {
+            addStep(node, 'Omitido (consulta respondida por el agente)', 'skipped');
+            continue;
           }
           if (didCommitSingle && !cutMode) {
             addStep(node, 'Omitido (registro individual guardado)', 'skipped');
@@ -1052,7 +1357,30 @@ export function createDemo() {
             expRows = [{ Fecha: today(), Pregunta: message, Respuesta: String(previous ?? '') }];
           }
 
-          result.export_file = { format: fmt, filename: fname, title: expTitle, rows: expRows, summary: expSummary };
+          const exportObj: Record<string, unknown> = { format: fmt, filename: fname, title: expTitle, rows: expRows, summary: expSummary };
+          if (cutMode) {
+            const syncNode = order.find((n) => n.type === 'stock_sync');
+            if (syncNode) {
+              const invCol = String(syncNode.data.config?.inventory_collection ?? 'inventario_acero').trim() || 'inventario_acero';
+              const invRows = records
+                .filter((r) => (r.collection || 'expenses').toLowerCase() === invCol.toLowerCase())
+                .map(toExportRow);
+              if (invRows.length > 0) {
+                exportObj.extra_sections = [{ title: 'Inventario actualizado', rows: invRows }];
+              }
+            }
+            if (previous && typeof previous === 'object' && ('ingresos' in previous || 'groups' in previous)) {
+              const repObj = previous as { ingresos?: string; egresos?: string; balance?: string; count?: number };
+              exportObj.report = previous;
+              if (repObj.ingresos !== undefined && repObj.egresos !== undefined) {
+                exportObj.summary = `${expTitle}: Ingresos $${repObj.ingresos} | Egresos $${repObj.egresos} | Balance neto $${repObj.balance} (${repObj.count ?? 0} movimientos).`;
+              }
+            }
+          }
+          if ((regCol === 'cotizaciones' || regCol === 'citas_clinica') && !cutMode) {
+            exportObj.owner_copy = true;
+          }
+          result.export_file = exportObj;
           addStep(node, { format: fmt, filename: fname, rows: expRows.length });
           continue;
         } else if (node.type === 'reply') {
@@ -1070,6 +1398,9 @@ export function createDemo() {
           } else if (previous && typeof previous === 'object' && !Array.isArray(previous) && 'amount' in previous && 'concept' in previous) {
             const p = previous as Omit<ExpenseRecord, 'id'>;
             output = `Gasto registrado: ${p.concept}, importe $${p.amount}, fecha ${p.date}.`;
+          } else if (previous && typeof previous === 'object' && !Array.isArray(previous) && 'ingresos' in previous && 'egresos' in previous) {
+            const r = previous as unknown as { title: string; count: number; ingresos: string; egresos: string; balance: string };
+            output = `${r.title || 'Corte Diario'}: ${r.count} movimientos · Ingresos: $${r.ingresos} MXN · Egresos: $${r.egresos} MXN · Balance neto: $${r.balance} MXN.`;
           } else if (previous && typeof previous === 'object' && !Array.isArray(previous) && 'groups' in previous) {
             const r = previous as unknown as { title: string; count: number; total: string };
             output = `${r.title || 'Informe de gastos'}: ${r.count} gastos, total $${r.total}.`;
@@ -1113,6 +1444,36 @@ export function createDemo() {
             collection: col,
             ...(isLegacyExpense ? {} : { data: p }),
           });
+          if (pendingStockSync) {
+            const matQ = String(p.material ?? '').trim();
+            const qtyVal = Math.floor(Number(String(p.cantidad ?? '0').replace(',', '.')) || 0);
+            if (matQ && matQ.toLowerCase() !== 'general' && qtyVal > 0) {
+              const tipoVal = String(p.tipo ?? 'Egreso').trim().toLowerCase();
+              const delta = tipoVal === 'egreso' ? qtyVal : -qtyVal;
+              const normMat = matQ.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+              for (const ir of records) {
+                if ((ir.collection || '').toLowerCase() !== pendingStockSync.collection.toLowerCase()) continue;
+                const pname = String(ir.data?.producto ?? ir.data?.material ?? ir.concept ?? '');
+                const pnorm = pname.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+                if (normMat === pnorm || pnorm.includes(normMat) || normMat.includes(pnorm)) {
+                  const prevQty = Number(ir.data?.existencias ?? 0);
+                  const minQty = Number(ir.data?.minimo ?? 0);
+                  const nextQty = Math.max(0, prevQty + delta);
+                  const nextStatus = nextQty === 0 ? 'Agotado' : nextQty <= minQty ? 'Bajo stock' : 'Disponible';
+                  if (ir.data) {
+                    ir.data.existencias = nextQty;
+                    ir.data.estado = nextStatus;
+                  }
+                  const unidad = String(ir.data?.unidad ?? 'piezas');
+                  const stockInfo = { producto: pname, anterior: prevQty, delta, nuevo: nextQty, estado: nextStatus, unidad };
+                  result.stock_update = stockInfo;
+                  const sign = delta > 0 ? '+' : '';
+                  result.reply = `${String(result.reply ?? '')}\n📦 Inventario actualizado: ${pname} (${prevQty} → ${nextQty} ${unidad}, ${sign}${delta} · ${nextStatus})`.trim();
+                  break;
+                }
+              }
+            }
+          }
           persistRecords();
           saved.committed = true;
         }

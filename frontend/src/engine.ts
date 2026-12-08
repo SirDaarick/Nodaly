@@ -52,6 +52,58 @@ function stemToken(token: string): string {
 function tokenize(value: string, dropStopwords = true): string[] {
   const raw = normalizeText(value).match(/[a-z0-9]+/g) ?? [];
   const filtered = dropStopwords ? raw.filter((w) => w.length > 1 && !STOPWORDS.has(w)) : raw;
+  const sandraInvRows: DocumentRow[] = [
+    { Código: 'DUL-01', Producto: 'Gomitas enchiladas', Categoría: 'Dulces', PrecioExtra: '$0 (incluido en mesa)', Stock: '24 kg', Estado: 'Disponible' },
+    { Código: 'DUL-02', Producto: 'Picafresas y tamarindos', Categoría: 'Dulces', PrecioExtra: '$0 (incluido en mesa)', Stock: '18 kg', Estado: 'Disponible' },
+    { Código: 'DUL-03', Producto: 'Chocolates artesanales', Categoría: 'Dulces', PrecioExtra: '$0 (incluido en mesa)', Stock: '15 kg', Estado: 'Disponible' },
+    { Código: 'DUL-04', Producto: 'Mazapanes y paletas', Categoría: 'Dulces', PrecioExtra: '$0 (incluido en mesa)', Stock: '20 kg', Estado: 'Disponible' },
+    { Código: 'BOT-01', Producto: 'Papas artesanales con chile y limón', Categoría: 'Botanas', PrecioExtra: '$0 (incluido en mesa)', Stock: '30 bolsas', Estado: 'Disponible' },
+    { Código: 'BOT-02', Producto: 'Cacahuates japoneses y enchilados', Categoría: 'Botanas', PrecioExtra: '$0 (incluido en mesa)', Stock: '22 kg', Estado: 'Disponible' },
+    { Código: 'BOT-03', Producto: 'Churritos de amaranto', Categoría: 'Botanas', PrecioExtra: '$0 (incluido en mesa)', Stock: '16 kg', Estado: 'Disponible' },
+    { Código: 'ESP-01', Producto: 'Macarons personalizados', Categoría: 'Especiales', PrecioExtra: '$450 MXN', Stock: '0', Estado: 'Agotado' },
+    { Código: 'ESP-02', Producto: 'Palomitas gourmet caramelo', Categoría: 'Botanas', PrecioExtra: '$280 MXN', Stock: '0', Estado: 'Agotado' },
+  ];
+
+  const evogymReglasSec1 = [
+    '# Reglamento y Sucursales — EvoGym',
+    '- **Sucursal Centro:** Av. Juárez 410, Col. Centro, CDMX. Horario: Lunes a Viernes 6:00 AM – 10:30 PM; Sábado y Domingo 7:00 AM – 5:00 PM.',
+    '- **Sucursal Norte:** Calz. Vallejo 1180, Lindavista, CDMX. Horario: Lunes a Viernes 5:30 AM – 11:00 PM; Fines de semana 7:00 AM – 6:00 PM.',
+    '- **Reglas de acceso:** Uso obligatorio de toalla personal en aparatos, calzado deportivo limpio y registro con QR o teléfono en recepción.',
+    '- **Reglas de área de pesas:** Colocar discos y mancuernas en su rack al terminar; tiempo máximo de 30 min en caminadoras en hora pico (6–9 PM).',
+  ].join('\n');
+
+  const evogymPlanesRows: DocumentRow[] = [
+    { Plan: 'Plan Básico', Mensualidad: '$599 MXN', Inscripción: '$250 MXN', Acceso: '1 sucursal (peso libre y cardio)', Beneficios: 'Vestidores, regaderas y app de rutinas' },
+    { Plan: 'Plan Black', Mensualidad: '$899 MXN', Inscripción: '$0 MXN', Acceso: 'Todas las sucursales + clases grupales', Beneficios: '2 pases de invitado al mes y sauna' },
+    { Plan: 'Plan Dúo Anual', Mensualidad: '$1450 MXN', Inscripción: '$0 MXN', Acceso: '2 personas · Todas las sucursales', Beneficios: 'Evaluación física mensual y congelamiento 30 días' },
+    { Plan: 'Pase Diario Visitante', Mensualidad: '$120 MXN', Inscripción: '$0 MXN', Acceso: '1 día en sucursal elegida', Beneficios: 'Acceso completo a piso y vestidores' },
+  ];
+
+  const aceroRows: DocumentRow[] = [
+    { SKU: 'AC-VAR38', Material: 'Varilla corrugada 3/8 (12m)', Unidad: 'piezas', PrecioUnitario: '$195 MXN', Proveedor: 'Siderúrgica del Centro' },
+    { SKU: 'AC-PTR2', Material: 'Perfil PTR 2x2 Calibre 14 (6m)', Unidad: 'piezas', PrecioUnitario: '$480 MXN', Proveedor: 'Tubos y Perfiles MX' },
+    { SKU: 'AC-PLA14', Material: 'Placa de acero A36 1/4 (1.22x2.44m)', Unidad: 'piezas', PrecioUnitario: '$3250 MXN', Proveedor: 'Aceros Industriales' },
+    { SKU: 'AC-ANG15', Material: 'Ángulo estructural 1.5x1/8 (6m)', Unidad: 'piezas', PrecioUnitario: '$265 MXN', Proveedor: 'Tubos y Perfiles MX' },
+    { SKU: 'AC-ELE60', Material: 'Electrodo 6013 1/8 (caja 5 kg)', Unidad: 'cajas', PrecioUnitario: '$340 MXN', Proveedor: 'Soldaduras del Norte' },
+    { SKU: 'AC-LAM22', Material: 'Lámina galvanizada Calibre 22 (1.22x2.44m)', Unidad: 'piezas', PrecioUnitario: '$690 MXN', Proveedor: 'Aceros Industriales' },
+  ];
+
+  const clinicaRows: DocumentRow[] = [
+    { Servicio: 'Limpieza dental ultrasónica', Duración: '40 min', Costo: '$650 MXN', Especialista: 'Dra. Valeria Soto', Incluye: 'Profilaxis, pulido y revisión general' },
+    { Servicio: 'Resina estética', Duración: '50 min', Costo: '$950 MXN', Especialista: 'Dr. Ricardo León', Incluye: 'Anestesia local y reconstrucción estética' },
+    { Servicio: 'Blanqueamiento LED', Duración: '60 min', Costo: '$2400 MXN', Especialista: 'Dra. Valeria Soto', Incluye: 'Limpieza previa + 3 ciclos LED' },
+    { Servicio: 'Valoración de ortodoncia', Duración: '30 min', Costo: '$400 MXN', Especialista: 'Dra. Camila Ruiz', Incluye: 'Diagnóstico y plan de brackets o alineadores' },
+    { Servicio: 'Extracción simple', Duración: '45 min', Costo: '$1100 MXN', Especialista: 'Dr. Ricardo León', Incluye: 'Radiografía periapical y sutura si requiere' },
+  ];
+
+  const clinicaMdSec1 = [
+    '# Horarios y Políticas — Clínica Dental Sonrisa',
+    '- **Dirección:** Av. Insurgentes Sur 890, Piso 3, Col. Del Valle, CDMX.',
+    '- **Horarios:** Lunes a Viernes de 9:00 AM a 7:00 PM; Sábados de 9:00 AM a 2:00 PM.',
+    '- **Doctores:** Dra. Valeria Soto (Lun–Vie 9:00–15:00), Dr. Ricardo León (Lun–Sáb 11:00–19:00), Dra. Camila Ruiz (Mar, Jue y Sáb).',
+    '- **Política de citas:** Llegar 10 minutos antes; cancelaciones sin costo hasta 12 horas antes.',
+  ].join('\n');
+
   return [...new Set(filtered.map(stemToken))];
 }
 
@@ -118,9 +170,11 @@ export function answerFromSources(
   }
 
   const wantsOutOfStock = /\b(agotado|agotados|sin stock|falta|faltan|cero|acabaron|acabo)\b/.test(normMsg);
+  const wantsAvailable = /\b(disponible|disponibles|en stock|tienen)\b/.test(normMsg);
+  const wantsExpiring = /\b(vencer|vence|vencida|vencidas|por vencer|vigencia|caduca|renovar|renovacion)\b/.test(normMsg);
   const wantsLowStock = /\b(bajo stock|poco stock|pocos|por agotarse|minimo)\b/.test(normMsg);
   const wantsInventory = /\b(inventario|existencias|stock|almacen|bodega)\b/.test(normMsg);
-  const wantsMenu = /\b(menu|carta|platillos|comida|bebidas|postres|combos|ofrecen)\b/.test(normMsg);
+  const wantsMenu = /\b(menu|carta|platillos|comida|bebidas|postres|combos|ofrecen|catalogo|servicios|membresias)\b/.test(normMsg);
 
   const matchedRows: { score: number; docName: string; section: DocumentSection; row: DocumentRow }[] = [];
   const allRows: { docName: string; section: DocumentSection; row: DocumentRow }[] = [];
@@ -138,6 +192,41 @@ export function answerFromSources(
           matchedRows.push({ score: overlap.length, docName: source.docName, section, row });
         }
       }
+    }
+  }
+
+  if (wantsExpiring) {
+    const expMatches: string[] = [];
+    for (const source of sources) {
+      for (const section of source.sections) {
+        for (const line of section.text.split(/\n+/).map((l) => l.trim()).filter(Boolean)) {
+          if (/(?:POR VENCER|VENCIDA|fecha_vencimiento|EstadoVigencia)/i.test(line)) {
+            addCitation(source.docName, section);
+            expMatches.push(line);
+          }
+        }
+      }
+    }
+    if (expMatches.length > 0) {
+      return {
+        reply: `Estado de vigencias de membresía:\n${expMatches.slice(0, 8).map((l) => `• ${l}`).join('\n')}`,
+        citations,
+      };
+    }
+  }
+
+  if (wantsAvailable && !wantsOutOfStock && allRows.length > 0) {
+    const availRows = allRows.filter(({ row }) => {
+      const statusKey = findColumn(row, ['estado', 'status']);
+      const statusVal = statusKey ? normalizeText(row[statusKey]) : '';
+      return statusVal.includes('disponible');
+    });
+    if (availRows.length > 0 && allRows.some(({ row }) => normalizeText(String(row.Estado ?? row.estado ?? '')).includes('agotado'))) {
+      availRows.forEach((item) => addCitation(item.docName, item.section));
+      return {
+        reply: `Opciones disponibles actualmente:\n${availRows.slice(0, 10).map((item) => `• ${formatRow(item.row)}`).join('\n')}`,
+        citations,
+      };
     }
   }
 
@@ -451,7 +540,7 @@ export function extractQuoteFromConversation(
   if (!customerName) return null;
 
   const normMsg = normalizeText(userTurns);
-  const hasPackageIntent = /\b(mesa|paquete|cotiz|arco|fuente|exhibidor|bolsa|envio|servicio|plan)\b/.test(normMsg);
+  const hasPackageIntent = /\b(mesa|paquete|cotiz|arco|fuente|exhibidor|bolsa|envio|servicio|plan|dulces|botana)\b/.test(normMsg);
   if (!hasPackageIntent) return null;
 
   // Extract dollar/MXN amounts from replyText or userTurns.
@@ -468,10 +557,31 @@ export function extractQuoteFromConversation(
     .replace(/\s+/g, ' ')
     .trim() || message.trim();
 
+  const mesaMatch = userTurns.match(/\b(mesa\s+(?:cl[aá]sica|premium|imperial|de\s+charcuter[ií]a)|cl[aá]sica|premium|imperial)\b/i);
+  const mesaVal = mesaMatch ? mesaMatch[1].trim() : '';
+  const personasMatch = userTurns.match(/\b(\d{1,4})\s*(?:personas|invitados|paxs?)\b/i);
+  const personasVal = personasMatch ? `${personasMatch[1]} personas` : '';
+  const fechaMatch =
+    userTurns.match(/\b(\d{4}-\d{2}-\d{2})\b/) ||
+    userTurns.match(/\b(\d{1,2}\s+de\s+[a-záéíóú]+(?:\s+de\s+\d{4})?)\b/i);
+  const fechaVal = fechaMatch ? fechaMatch[1].trim() : '';
+  const dirMatch =
+    userTurns.match(/\b(?:direcci[oó]n|domicilio|ubicaci[oó]n|lugar)\s*[:\-]?\s*([^\n;]+)/i) ||
+    userTurns.match(/\b(?:en\s+(?:la\s+)?(?:calle|av\.?|avenida|col\.?|colonia)\s+[^\n;]+)/i);
+  const dirVal = dirMatch ? (dirMatch[1] ?? dirMatch[0]).trim() : '';
+
+  const sweetsList = ['gomitas enchiladas', 'gomitas', 'picafresas', 'chocolates', 'mazapanes', 'papas artesanales', 'papas', 'cacahuates', 'churritos', 'botanas', 'dulces'];
+  const foundSweets = sweetsList.filter((item) => normalizeText(userTurns).includes(normalizeText(item)));
+
   const out: Record<string, string> = {};
   for (const f of fieldNames) {
     const low = f.toLowerCase();
     if (low === 'cliente' || low === 'nombre') out[f] = customerName;
+    else if (low === 'mesa') out[f] = mesaVal || cleanPackages.slice(0, 80);
+    else if (low.includes('persona') || low.includes('invitado')) out[f] = personasVal || 'Por confirmar';
+    else if (low.includes('dulce') || low.includes('botana')) out[f] = foundSweets.length ? foundSweets.join(', ') : cleanPackages.slice(0, 120);
+    else if (low.includes('fecha_evento')) out[f] = fechaVal || 'Por confirmar';
+    else if (low.includes('direccion') || low.includes('domicilio')) out[f] = dirVal || 'Por confirmar';
     else if (low.includes('paquete') || low.includes('concepto') || low.includes('servicio') || low.includes('detalle')) out[f] = cleanPackages.slice(0, 200);
     else if (low === 'total' || low === 'monto' || low === 'importe' || low === 'amount') out[f] = totalStr;
     else if (low.includes('anticipo')) out[f] = anticipoStr;
@@ -482,12 +592,146 @@ export function extractQuoteFromConversation(
   return out;
 }
 
+export function extractCashflowMovement(
+  message: string,
+  inventoryRows: ExpenseRecord[] = [],
+): Record<string, string> | null {
+  const text = (message || '').trim();
+  if (!text) return null;
+  const norm = normalizeText(text);
+  const isQuestion = text.trim().startsWith('¿') || /\b(cuanto cuesta|precio de|tienen|cuantas|cuantos|hay|corte|reporte|resumen|inventario)\b/.test(norm);
+  const hasBuyOrExpense = /\b(compre|gaste|pague|egreso|compra|gasto|pago de|flete|renta|nomina)\b/.test(norm);
+  const hasSaleOrIncome = /\b(vendi|recibi|cobre|ingreso|venta|abono|me pagaron|entrada)\b/.test(norm);
+  if ((!hasBuyOrExpense && !hasSaleOrIncome) || (isQuestion && !hasBuyOrExpense && !hasSaleOrIncome)) {
+    return null;
+  }
+
+  const dayMatch = text.match(/\b\d{4}-\d{2}-\d{2}\b/);
+  const day = dayMatch ? dayMatch[0] : new Date().toISOString().slice(0, 10);
+
+  // Find monetary amount: prefer $X or X pesos/mxn, else last standalone number not followed by material unit.
+  const currencyMatches = [
+    ...text.matchAll(/\$\s*([\d,]+(?:\.\d{1,2})?)|([\d,]+(?:\.\d{1,2})?)\s*(?:pesos|mxn|usd)\b/gi),
+  ];
+  let amountNum = 0;
+  if (currencyMatches.length > 0) {
+    const rawAmt = currencyMatches[currencyMatches.length - 1][1] || currencyMatches[currencyMatches.length - 1][2];
+    amountNum = Number(rawAmt.replace(/,/g, ''));
+  } else {
+    const allNums = [...text.matchAll(/(?<![\w.])(\d+(?:[.,]\d{1,2})?)(?![\w.])/g)];
+    if (allNums.length === 1) {
+      amountNum = Number(allNums[0][1].replace(',', '.'));
+    } else if (allNums.length >= 2) {
+      amountNum = Number(allNums[allNums.length - 1][1].replace(',', '.'));
+    }
+  }
+  if (!Number.isFinite(amountNum) || amountNum <= 0) return null;
+
+  // Match material against inventoryRows
+  let matchedMaterial = '';
+  for (const row of inventoryRows) {
+    const matName = String(row.data?.producto ?? row.data?.material ?? row.concept ?? '').trim();
+    if (!matName) continue;
+    const matNorm = normalizeText(matName);
+    const matWords = matNorm.split(/\s+/).filter((w) => w.length >= 4);
+    if (norm.includes(matNorm) || matWords.some((w) => norm.includes(w))) {
+      matchedMaterial = matName;
+      break;
+    }
+  }
+
+  // Extract unit quantity (e.g. "20 varillas", "10 placas", "5 perfiles")
+  const qtyMatch = text.match(/\b(\d{1,5})\s*(?:varillas?|perfiles?|placas?|angulos?|ángulos?|laminas?|láminas?|electrodos?|kg|kilos?|piezas?|pzas?|unidades?|tramos?)\b/i);
+  const qty = qtyMatch ? qtyMatch[1] : matchedMaterial ? '1' : '0';
+
+  const tipo: 'Ingreso' | 'Egreso' = hasSaleOrIncome && !hasBuyOrExpense ? 'Ingreso' : 'Egreso';
+  const cleanConcept = text
+    .replace(/\b\d{4}-\d{2}-\d{2}\b/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 180);
+
+  return {
+    tipo,
+    concepto: cleanConcept,
+    material: matchedMaterial || 'General',
+    cantidad: qty,
+    monto: amountNum.toFixed(2),
+    categoria: tipo === 'Ingreso' ? 'Ventas' : matchedMaterial ? 'Compra de material' : 'Gastos operativos',
+    date: day,
+  };
+}
+
+export function extractBookingFromConversation(
+  message: string,
+  history: { role: string; content: string }[] = [],
+  replyText: string,
+  fieldNames: string[] = ['paciente', 'tratamiento', 'fecha_cita', 'hora', 'costo'],
+): Record<string, string> | null {
+  const userTurns = [
+    ...history.filter((h) => h.role === 'user').map((h) => h.content),
+    message,
+  ].join('\n');
+
+  const nameMatch =
+    userTurns.match(/\b(?:soy|me llamo|mi nombre es|paciente\s*:?)\s+([A-ZÁÉÍÓÚÑa-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+)?)/i);
+  const patient = nameMatch?.[1]?.trim() ?? '';
+  if (!patient) return null;
+
+  const norm = normalizeText(userTurns);
+  const hasBookingIntent = /\b(cita|agendar|agenda|reservar|reserva|limpieza|resina|blanqueamiento|valoracion|ortodoncia|extraccion)\b/.test(norm);
+  if (!hasBookingIntent) return null;
+
+  const treatments = ['Limpieza dental', 'Resina estética', 'Blanqueamiento LED', 'Valoración ortodoncia', 'Extracción simple'];
+  const matchedTreatment = treatments.find((t) => norm.includes(normalizeText(t.split(' ')[0]))) || 'Consulta dental';
+
+  const fechaMatch =
+    userTurns.match(/\b(\d{4}-\d{2}-\d{2})\b/) ||
+    userTurns.match(/\b(mañana|hoy|lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|\d{1,2}\s+de\s+[a-záéíóú]+)\b/i);
+  const horaMatch = userTurns.match(/\b(\d{1,2}(?::\d{2})?\s*(?:am|pm|hrs?)?)\b/i);
+  const priceMatch = replyText.match(/\$\s*([\d,]+(?:\.\d{1,2})?)/);
+  const costo = priceMatch ? Number(priceMatch[1].replace(/,/g, '')).toFixed(2) : '650.00';
+
+  const out: Record<string, string> = {};
+  for (const f of fieldNames) {
+    const low = f.toLowerCase();
+    if (low === 'paciente' || low === 'nombre' || low === 'cliente') out[f] = patient;
+    else if (low.includes('tratamiento') || low.includes('servicio')) out[f] = matchedTreatment;
+    else if (low.includes('fecha_cita')) out[f] = fechaMatch ? fechaMatch[1].trim() : 'Por confirmar';
+    else if (low.includes('hora')) out[f] = horaMatch ? horaMatch[1].trim() : 'Por confirmar';
+    else if (low.includes('costo') || low.includes('monto') || low.includes('precio')) out[f] = costo;
+    else if (low === 'date' || low === 'fecha') out[f] = new Date().toISOString().slice(0, 10);
+    else out[f] = matchedTreatment;
+  }
+  if (!('date' in out)) out.date = new Date().toISOString().slice(0, 10);
+  return out;
+}
+
+export function annotateExpirationTag(fechaVencimiento: string): string {
+  const clean = String(fechaVencimiento ?? '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return '';
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const diffDays = Math.round(
+    (Date.parse(`${clean}T00:00:00Z`) - Date.parse(`${todayStr}T00:00:00Z`)) / 86400000,
+  );
+  if (diffDays < 0) return `❌ VENCIDA (hace ${Math.abs(diffDays)} días)`;
+  if (diffDays === 0) return '⚠️ POR VENCER (vence hoy)';
+  if (diffDays === 1) return '⚠️ POR VENCER (vence mañana)';
+  if (diffDays <= 5) return `⚠️ POR VENCER (en ${diffDays} días)`;
+  return `✅ ACTIVA (${diffDays} días restantes)`;
+}
+
 export function formatRecordSummaryLine(r: ExpenseRecord): string {
   if (r.data && Object.keys(r.data).length > 0) {
     const col = r.collection || 'registro';
     const parts = Object.entries(r.data)
       .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
       .map(([k, v]) => `${k}: ${String(v)}`);
+    const expDate = String(r.data.fecha_vencimiento ?? '').trim();
+    if (expDate) {
+      const tag = annotateExpirationTag(expDate);
+      if (tag) parts.push(`EstadoVigencia: ${tag}`);
+    }
     return `[${col}] ${parts.join(' | ')}`;
   }
   return `Fecha: ${r.date} | Concepto: ${r.concept} | Categoría: ${r.category} | Importe: $${r.amount}`;
@@ -582,12 +826,24 @@ export function buildExpenseReport(rows: ExpenseRecord[], cfg: Record<string, un
   const groupBy = String(cfg.group_by ?? 'category').trim() || 'category';
   const groupTotals = new Map<string, { category: string; cents: number; count: number }>();
   let totalCents = 0;
+  let hasCashflow = false;
+  let ingresosCents = 0;
+  let egresosCents = 0;
 
   for (const row of rows) {
     const rawVal = row.data && amountField in row.data ? row.data[amountField] : (row as Record<string, unknown>)[amountField] ?? row.amount;
     const parsedNum = Number(String(rawVal ?? '0').replace(/[^\d.,-]/g, '').replace(/,/g, ''));
     const cents = Number.isFinite(parsedNum) ? Math.round(parsedNum * 100) : 0;
     totalCents += cents;
+
+    const rawTipo = String(row.data?.tipo ?? '').trim().toLowerCase();
+    if (rawTipo === 'ingreso') {
+      hasCashflow = true;
+      ingresosCents += cents;
+    } else if (rawTipo === 'egreso') {
+      hasCashflow = true;
+      egresosCents += cents;
+    }
 
     const rawGroup =
       groupBy === 'none'
@@ -602,9 +858,9 @@ export function buildExpenseReport(rows: ExpenseRecord[], cfg: Record<string, un
     groupTotals.set(groupKey, group);
   }
 
-  return {
+  const base = {
     title: String(cfg.title ?? 'Informe de gastos'),
-    total: (totalCents / 100).toFixed(2),
+    total: hasCashflow ? ((ingresosCents - egresosCents) / 100).toFixed(2) : (totalCents / 100).toFixed(2),
     count: rows.length,
     groups:
       groupBy !== 'none'
@@ -615,6 +871,16 @@ export function buildExpenseReport(rows: ExpenseRecord[], cfg: Record<string, un
           }))
         : [],
   };
+
+  if (hasCashflow) {
+    return {
+      ...base,
+      ingresos: (ingresosCents / 100).toFixed(2),
+      egresos: (egresosCents / 100).toFixed(2),
+      balance: ((ingresosCents - egresosCents) / 100).toFixed(2),
+    };
+  }
+  return base;
 }
 
 /**
@@ -751,6 +1017,58 @@ export function createSampleDocuments(): StoredDocument[] {
     '- Los datos capturados en la tabla de clientes pueden consultarse en tiempo real desde cualquier agente de Nodaly.',
   ].join('\n');
 
+  const sandraInvRows: DocumentRow[] = [
+    { Código: 'DUL-01', Producto: 'Gomitas enchiladas', Categoría: 'Dulces', PrecioExtra: '$0 (incluido en mesa)', Stock: '24 kg', Estado: 'Disponible' },
+    { Código: 'DUL-02', Producto: 'Picafresas y tamarindos', Categoría: 'Dulces', PrecioExtra: '$0 (incluido en mesa)', Stock: '18 kg', Estado: 'Disponible' },
+    { Código: 'DUL-03', Producto: 'Chocolates artesanales', Categoría: 'Dulces', PrecioExtra: '$0 (incluido en mesa)', Stock: '15 kg', Estado: 'Disponible' },
+    { Código: 'DUL-04', Producto: 'Mazapanes y paletas', Categoría: 'Dulces', PrecioExtra: '$0 (incluido en mesa)', Stock: '20 kg', Estado: 'Disponible' },
+    { Código: 'BOT-01', Producto: 'Papas artesanales con chile y limón', Categoría: 'Botanas', PrecioExtra: '$0 (incluido en mesa)', Stock: '30 bolsas', Estado: 'Disponible' },
+    { Código: 'BOT-02', Producto: 'Cacahuates japoneses y enchilados', Categoría: 'Botanas', PrecioExtra: '$0 (incluido en mesa)', Stock: '22 kg', Estado: 'Disponible' },
+    { Código: 'BOT-03', Producto: 'Churritos de amaranto', Categoría: 'Botanas', PrecioExtra: '$0 (incluido en mesa)', Stock: '16 kg', Estado: 'Disponible' },
+    { Código: 'ESP-01', Producto: 'Macarons personalizados', Categoría: 'Especiales', PrecioExtra: '$450 MXN', Stock: '0', Estado: 'Agotado' },
+    { Código: 'ESP-02', Producto: 'Palomitas gourmet caramelo', Categoría: 'Botanas', PrecioExtra: '$280 MXN', Stock: '0', Estado: 'Agotado' },
+  ];
+
+  const evogymReglasSec1 = [
+    '# Reglamento y Sucursales — EvoGym',
+    '- **Sucursal Centro:** Av. Juárez 410, Col. Centro, CDMX. Horario: Lunes a Viernes 6:00 AM – 10:30 PM; Sábado y Domingo 7:00 AM – 5:00 PM.',
+    '- **Sucursal Norte:** Calz. Vallejo 1180, Lindavista, CDMX. Horario: Lunes a Viernes 5:30 AM – 11:00 PM; Fines de semana 7:00 AM – 6:00 PM.',
+    '- **Reglas de acceso:** Uso obligatorio de toalla personal en aparatos, calzado deportivo limpio y registro con QR o teléfono en recepción.',
+    '- **Reglas de área de pesas:** Colocar discos y mancuernas en su rack al terminar; tiempo máximo de 30 min en caminadoras en hora pico (6–9 PM).',
+  ].join('\n');
+
+  const evogymPlanesRows: DocumentRow[] = [
+    { Plan: 'Plan Básico', Mensualidad: '$599 MXN', Inscripción: '$250 MXN', Acceso: '1 sucursal (peso libre y cardio)', Beneficios: 'Vestidores, regaderas y app de rutinas' },
+    { Plan: 'Plan Black', Mensualidad: '$899 MXN', Inscripción: '$0 MXN', Acceso: 'Todas las sucursales + clases grupales', Beneficios: '2 pases de invitado al mes y sauna' },
+    { Plan: 'Plan Dúo Anual', Mensualidad: '$1450 MXN', Inscripción: '$0 MXN', Acceso: '2 personas · Todas las sucursales', Beneficios: 'Evaluación física mensual y congelamiento 30 días' },
+    { Plan: 'Pase Diario Visitante', Mensualidad: '$120 MXN', Inscripción: '$0 MXN', Acceso: '1 día en sucursal elegida', Beneficios: 'Acceso completo a piso y vestidores' },
+  ];
+
+  const aceroRows: DocumentRow[] = [
+    { SKU: 'AC-VAR38', Material: 'Varilla corrugada 3/8 (12m)', Unidad: 'piezas', PrecioUnitario: '$195 MXN', Proveedor: 'Siderúrgica del Centro' },
+    { SKU: 'AC-PTR2', Material: 'Perfil PTR 2x2 Calibre 14 (6m)', Unidad: 'piezas', PrecioUnitario: '$480 MXN', Proveedor: 'Tubos y Perfiles MX' },
+    { SKU: 'AC-PLA14', Material: 'Placa de acero A36 1/4 (1.22x2.44m)', Unidad: 'piezas', PrecioUnitario: '$3250 MXN', Proveedor: 'Aceros Industriales' },
+    { SKU: 'AC-ANG15', Material: 'Ángulo estructural 1.5x1/8 (6m)', Unidad: 'piezas', PrecioUnitario: '$265 MXN', Proveedor: 'Tubos y Perfiles MX' },
+    { SKU: 'AC-ELE60', Material: 'Electrodo 6013 1/8 (caja 5 kg)', Unidad: 'cajas', PrecioUnitario: '$340 MXN', Proveedor: 'Soldaduras del Norte' },
+    { SKU: 'AC-LAM22', Material: 'Lámina galvanizada Calibre 22 (1.22x2.44m)', Unidad: 'piezas', PrecioUnitario: '$690 MXN', Proveedor: 'Aceros Industriales' },
+  ];
+
+  const clinicaRows: DocumentRow[] = [
+    { Servicio: 'Limpieza dental ultrasónica', Duración: '40 min', Costo: '$650 MXN', Especialista: 'Dra. Valeria Soto', Incluye: 'Profilaxis, pulido y revisión general' },
+    { Servicio: 'Resina estética', Duración: '50 min', Costo: '$950 MXN', Especialista: 'Dr. Ricardo León', Incluye: 'Anestesia local y reconstrucción estética' },
+    { Servicio: 'Blanqueamiento LED', Duración: '60 min', Costo: '$2400 MXN', Especialista: 'Dra. Valeria Soto', Incluye: 'Limpieza previa + 3 ciclos LED' },
+    { Servicio: 'Valoración de ortodoncia', Duración: '30 min', Costo: '$400 MXN', Especialista: 'Dra. Camila Ruiz', Incluye: 'Diagnóstico y plan de brackets o alineadores' },
+    { Servicio: 'Extracción simple', Duración: '45 min', Costo: '$1100 MXN', Especialista: 'Dr. Ricardo León', Incluye: 'Radiografía periapical y sutura si requiere' },
+  ];
+
+  const clinicaMdSec1 = [
+    '# Horarios y Políticas — Clínica Dental Sonrisa',
+    '- **Dirección:** Av. Insurgentes Sur 890, Piso 3, Col. Del Valle, CDMX.',
+    '- **Horarios:** Lunes a Viernes de 9:00 AM a 7:00 PM; Sábados de 9:00 AM a 2:00 PM.',
+    '- **Doctores:** Dra. Valeria Soto (Lun–Vie 9:00–15:00), Dr. Ricardo León (Lun–Sáb 11:00–19:00), Dra. Camila Ruiz (Mar, Jue y Sáb).',
+    '- **Política de citas:** Llegar 10 minutos antes; cancelaciones sin costo hasta 12 horas antes.',
+  ].join('\n');
+
   return [
     {
       id: 'sample-menu-pdf',
@@ -846,6 +1164,76 @@ export function createSampleDocuments(): StoredDocument[] {
         { label: 'Manual_CRM_Servicios.md (Reglas de Seguimiento de Clientes)', text: crmMdSec2 },
         { label: 'Manual_CRM_Servicios.md (Garantías y Soporte)', text: crmMdSec3 },
       ],
+    },
+    {
+      id: 'sample-sandra-inv-xlsx',
+      name: 'Inventario_Dulces_Botanas_Sandra.xlsx',
+      kind: 'excel',
+      text_length: sandraInvRows.map(formatRow).join('\n').length,
+      sections: [
+        {
+          label: 'Inventario_Dulces_Botanas_Sandra.xlsx (Dulces y Botanas)',
+          sheet: 'Inventario',
+          text: sandraInvRows.map(formatRow).join('\n'),
+          rows: sandraInvRows,
+        },
+      ],
+    },
+    {
+      id: 'sample-evogym-reglas-md',
+      name: 'Reglamento_y_Sucursales_EvoGym.md',
+      kind: 'text',
+      text_length: evogymReglasSec1.length,
+      sections: [{ label: 'Reglamento_y_Sucursales_EvoGym.md', text: evogymReglasSec1 }],
+    },
+    {
+      id: 'sample-evogym-planes-xlsx',
+      name: 'Catalogo_Membresias_EvoGym.xlsx',
+      kind: 'excel',
+      text_length: evogymPlanesRows.map(formatRow).join('\n').length,
+      sections: [
+        {
+          label: 'Catalogo_Membresias_EvoGym.xlsx (Membresías)',
+          sheet: 'Membresias',
+          text: evogymPlanesRows.map(formatRow).join('\n'),
+          rows: evogymPlanesRows,
+        },
+      ],
+    },
+    {
+      id: 'sample-acero-xlsx',
+      name: 'Catalogo_Precios_Acero.xlsx',
+      kind: 'excel',
+      text_length: aceroRows.map(formatRow).join('\n').length,
+      sections: [
+        {
+          label: 'Catalogo_Precios_Acero.xlsx (Materiales)',
+          sheet: 'Materiales',
+          text: aceroRows.map(formatRow).join('\n'),
+          rows: aceroRows,
+        },
+      ],
+    },
+    {
+      id: 'sample-clinica-xlsx',
+      name: 'Servicios_Precios_Clinica.xlsx',
+      kind: 'excel',
+      text_length: clinicaRows.map(formatRow).join('\n').length,
+      sections: [
+        {
+          label: 'Servicios_Precios_Clinica.xlsx (Servicios)',
+          sheet: 'Servicios',
+          text: clinicaRows.map(formatRow).join('\n'),
+          rows: clinicaRows,
+        },
+      ],
+    },
+    {
+      id: 'sample-clinica-md',
+      name: 'Horarios_Doctores_Clinica.md',
+      kind: 'text',
+      text_length: clinicaMdSec1.length,
+      sections: [{ label: 'Horarios_Doctores_Clinica.md', text: clinicaMdSec1 }],
     },
   ];
 }

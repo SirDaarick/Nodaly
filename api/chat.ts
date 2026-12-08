@@ -163,10 +163,12 @@ export default async function handler(req: any, res: any) {
       ].filter(Boolean).join('\n')
     : '';
 
+  const currentDate = new Date().toISOString().slice(0, 10);
   const systemPrompt = [
-    'Eres un asistente útil en un chat de WhatsApp conectado a un flujo de Nodaly.',
+    `Fecha actual: ${currentDate}.`,
+    'Eres un asistente útil conectado a un flujo empresarial de Nodaly (WhatsApp/Telegram).',
     'Responde siempre en español, de forma clara, amable y concisa.',
-    'Usa únicamente la información de las fuentes proporcionadas cuando respondas sobre menú, precios o inventario. Si un dato no aparece en las fuentes, dilo claramente.',
+    'Usa únicamente la información de las fuentes proporcionadas cuando respondas sobre catálogos, precios, reglas, inventario, membresías o registros. Si un dato no aparece en las fuentes, dilo claramente.',
     roleGuardrail,
     instructions ? `Instrucciones adicionales del agente:\n${instructions}` : '',
     `FUENTES CONECTADAS:\n${contextBlock}`,

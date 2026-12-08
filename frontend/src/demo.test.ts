@@ -308,4 +308,93 @@ describe('browser showcase', () => {
     expect(adminOk.status).toBe('completed');
     expect(adminOk.reply).toContain('85,000');
   });
+
+  it('runs the 5 presentation business workflows with stock_sync, cashflow balance, and expiration alerts', async () => {
+    const api = createDemo();
+    const workflows = await api('/workflows') as { id: string; nodes: unknown[]; edges: unknown[] }[];
+
+    // 1) Sandra: available sweets/snacks exclude Macarons, quote captures date/address & owner_copy
+    const sandra = workflows.find((w) => w.id === 'fepi-1-cotizaciones')!;
+    const sAvail = await api('/run', {
+      method: 'POST',
+      body: JSON.stringify({ ...sandra, message: '¿Qué dulces y botanas tienen disponibles?', run_id: 'd-sandra-1', confirm: false }),
+    }) as { status: string; reply: string };
+    expect(sAvail.status).toBe('completed');
+    expect(sAvail.reply).toContain('Gomitas enchiladas');
+    expect(sAvail.reply).not.toContain('Macarons');
+
+    const sMsg = 'Soy Mariana, cotízame mesa premium para 60 personas con gomitas enchiladas para el 2026-12-20 dirección: Av. Reforma 250, CDMX';
+    const sPreview = await api('/run', {
+      method: 'POST',
+      body: JSON.stringify({ ...sandra, message: sMsg, run_id: 'd-sandra-2', confirm: false }),
+    }) as { status: string; preview?: Record<string, string> };
+    expect(sPreview.status).toBe('awaiting_confirmation');
+    expect(sPreview.preview?.fecha_evento).toBe('2026-12-20');
+    expect(sPreview.preview?.direccion).toContain('Reforma 250');
+
+    const sConfirm = await api('/run', {
+      method: 'POST',
+      body: JSON.stringify({ ...sandra, message: sMsg, run_id: 'd-sandra-2', confirm: true }),
+    }) as { status: string; export_file?: { format: string; owner_copy?: boolean } };
+    expect(sConfirm.status).toBe('completed');
+    expect(sConfirm.export_file?.format).toBe('pdf');
+    expect(sConfirm.export_file?.owner_copy).toBe(true);
+
+    // 2) EvoGym: membership expiration alert & RBAC
+    const gym = workflows.find((w) => w.id === 'demo-evogym-atencion')!;
+    const gymExp = await api('/run', {
+      method: 'POST',
+      body: JSON.stringify({ ...gym, message: '¿Qué membresías están por vencer?', run_id: 'd-gym-1', confirm: false, sender_phone: '+52 55 1100 2200' }),
+    }) as { status: string; reply: string };
+    expect(gymExp.status).toBe('completed');
+    expect(gymExp.reply).toContain('POR VENCER');
+    expect(gymExp.reply).toContain('Carlos Méndez');
+
+    // 3) Aceros del Norte: purchase adds stock, sale subtracts stock, daily cut PDF has balance + inventory
+    const acero = workflows.find((w) => w.id === 'demo-acero-caja-inventario')!;
+    const buyMsg = 'Compré 15 piezas de Perfil PTR 2x2 por $6000 MXN';
+    await api('/run', {
+      method: 'POST',
+      body: JSON.stringify({ ...acero, message: buyMsg, run_id: 'd-acero-buy', confirm: false }),
+    });
+    const buyDone = await api('/run', {
+      method: 'POST',
+      body: JSON.stringify({ ...acero, message: buyMsg, run_id: 'd-acero-buy', confirm: true }),
+    }) as { status: string; stock_update?: { anterior: number; nuevo: number } };
+    expect(buyDone.status).toBe('completed');
+    expect(buyDone.stock_update).toMatchObject({ anterior: 45, nuevo: 60 });
+
+    const cutDone = await api('/run', {
+      method: 'POST',
+      body: JSON.stringify({ ...acero, message: 'Hazme el corte diario de hoy', run_id: 'd-acero-cut', confirm: false }),
+    }) as { status: string; export_file?: { format: string; extra_sections?: unknown[] }; report?: { ingresos: string; egresos: string; balance: string } };
+    expect(cutDone.status).toBe('completed');
+    expect(cutDone.export_file?.format).toBe('pdf');
+    expect(cutDone.report?.ingresos).toBe('4800.00');
+    expect(cutDone.report?.egresos).toBe('6950.00');
+    expect(cutDone.report?.balance).toBe('-2150.00');
+    expect((cutDone.export_file?.extra_sections ?? []).length).toBeGreaterThanOrEqual(1);
+
+    // 4) Clínica Dental & 5) Cafetería 2FA
+    const clinica = workflows.find((w) => w.id === 'demo-clinica-citas')!;
+    const c1 = await api('/run', {
+      method: 'POST',
+      body: JSON.stringify({ ...clinica, message: 'Soy Mariana López, quiero agendar limpieza dental para el viernes a las 11:00 am', run_id: 'd-clin-1', confirm: false }),
+    }) as { status: string; preview?: Record<string, string> };
+    expect(c1.status).toBe('awaiting_confirmation');
+    expect(c1.preview?.paciente).toBe('Mariana López');
+
+    const cafe = workflows.find((w) => w.id === 'demo-cafeteria-reposicion-2fa')!;
+    const kNoPin = await api('/run', {
+      method: 'POST',
+      body: JSON.stringify({ ...cafe, message: 'Calcular reposición', run_id: 'd-cafe-1', confirm: false, sender_phone: '5577778888' }),
+    }) as { status: string };
+    expect(kNoPin.status).toBe('awaiting_verification');
+    const kOk = await api('/run', {
+      method: 'POST',
+      body: JSON.stringify({ ...cafe, message: 'Calcular reposición', run_id: 'd-cafe-2', confirm: false, sender_phone: '5577778888', sender_pin: '1234' }),
+    }) as { status: string; export_file?: { format: string } };
+    expect(kOk.status).toBe('completed');
+    expect(kOk.export_file?.format).toBe('xlsx');
+  });
 });

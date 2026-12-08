@@ -1,5 +1,5 @@
 import type { NodeChange } from '@xyflow/react';
-export type Kind = 'message' | 'knowledge' | 'agent' | 'reply' | 'register' | 'query' | 'report' | 'export' | 'inventory' | 'restock';
+export type Kind = 'message' | 'knowledge' | 'agent' | 'reply' | 'register' | 'query' | 'report' | 'export' | 'inventory' | 'restock' | 'stock_sync';
 export type Config = Record<string, unknown>;
 export type FlowNode = { id: string; type: Kind; position: { x: number; y: number }; data: { label: string; config: Config } };
 export type FlowEdge = { id: string; source: string; target: string; sourceHandle?: string | null; targetHandle?: string | null };
@@ -14,12 +14,14 @@ export const kinds: { type: Kind; label: string; description: string; icon: stri
   { type: 'export', label: 'Exportar archivo', description: 'Descarga Excel o PDF', icon: '⇩', color: 'emerald' },
   { type: 'inventory', label: 'Leer inventario', description: 'Lee existencias y mínimos por producto', icon: '▦', color: 'blue' },
   { type: 'restock', label: 'Calcular reposición', description: 'Calcula cuántas unidades comprar', icon: '+', color: 'emerald' },
+  { type: 'stock_sync', label: 'Actualizar inventario', description: 'Suma compras o descuenta ventas del stock', icon: '⇅', color: 'amber' },
 ];
 export function defaultConfig(type: Kind): Config {
   switch (type) {
     case 'message': return {};
     case 'inventory': return { stock_table: '' };
     case 'restock': return {};
+    case 'stock_sync': return { inventory_collection: 'inventario_acero' };
     case 'knowledge': return { text: '', document_ids: [] };
     case 'agent': return { mode: 'answer', instructions: '' };
     case 'reply': return { template: '' };
@@ -57,7 +59,7 @@ const labels: Record<string, string> = {
 };
 const statuses: Record<string, string> = { completed: 'Completado', error: 'Error', awaiting_confirmation: 'Pendiente de confirmación', awaiting_verification: 'Verificación requerida', access_denied: 'Acceso denegado', skipped: 'Omitido en este turno' };
 const categories: Record<string, string> = { food: 'Alimentación', transport: 'Transporte', supplies: 'Insumos', utilities: 'Servicios', other: 'Otros' };
-const fields: Record<string, string> = { date: 'Fecha', concept: 'Concepto', category: 'Categoría', amount: 'Importe', sources: 'Fuentes', count: 'Cantidad', total: 'Total', groups: 'Grupos', title: 'Título', period: 'Período', id: 'Identificador', format: 'Formato', filename: 'Archivo', rows: 'Filas' };
+const fields: Record<string, string> = { date: 'Fecha', concept: 'Concepto', category: 'Categoría', amount: 'Importe', sources: 'Fuentes', count: 'Cantidad', total: 'Total', groups: 'Grupos', title: 'Título', period: 'Período', id: 'Identificador', format: 'Formato', filename: 'Archivo', rows: 'Filas', tipo: 'Tipo', material: 'Material', cantidad: 'Cantidad', monto: 'Monto', mesa: 'Tipo de mesa', personas: 'Personas', dulces_botanas: 'Dulces y botanas', fecha_evento: 'Fecha del evento', direccion: 'Dirección', paciente: 'Paciente', tratamiento: 'Tratamiento', fecha_cita: 'Fecha de cita', hora: 'Hora', doctor: 'Doctor', costo: 'Costo', ingresos: 'Ingresos', egresos: 'Egresos', balance: 'Balance neto' };
 const periods: Record<string, string> = { all: 'Todo el tiempo', today: 'Hoy', week: 'Esta semana', month: 'Este mes' };
 export const displayLabel = (value: string) => labels[value] ?? value;
 export const displayStatus = (value: string) => statuses[value] ?? value;
